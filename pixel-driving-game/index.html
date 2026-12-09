@@ -1,0 +1,1189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Pixel Driving Game</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      :root {
+        --bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        --ink: #fff7d6;
+        --yellow: #ffd23f;
+        --red: #e63946;
+        --panel: rgba(9, 11, 22, 0.95);
+      }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        background: #05070a;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        overscroll-behavior: none;
+        padding-bottom: var(--bottom);
+        font-family: "Press Start 2P", "Courier New", monospace;
+        color: var(--ink);
+      }
+      /* The Charm's round display: the game is a circle that fills the
+         smaller viewport dimension, so it is edge-to-edge on the Charm
+         and a round screen centered on a phone or desktop. */
+      #stage {
+        position: relative;
+        width: min(100vw, calc(100dvh - var(--bottom)));
+        height: min(100vw, calc(100dvh - var(--bottom)));
+        border-radius: 50%;
+        overflow: hidden;
+        background: #2f7d32;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        cursor: grab;
+        outline: none;
+        container-type: size;
+      }
+      #stage:active { cursor: grabbing; }
+      #stage:focus-visible { box-shadow: inset 0 0 0 3px var(--yellow); }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+      }
+
+      /* ---------- HUD ---------- */
+      #hud {
+        position: absolute;
+        top: 5.2%;
+        left: 50%;
+        transform: translateX(-50%);
+        min-width: 44%;
+        max-width: 58%;
+        padding: 1.6% 3.5% 1.9%;
+        background: var(--panel);
+        border: 3px solid rgba(255, 210, 63, 0.9);
+        box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
+        text-align: center;
+        pointer-events: none;
+        z-index: 3;
+      }
+      #score {
+        font-size: clamp(11px, 4.2cqw, 24px);
+        line-height: 1.15;
+        color: #fff;
+        text-shadow: 2px 2px 0 #000;
+        white-space: nowrap;
+      }
+      #sub {
+        margin-top: 0.55em;
+        font-size: clamp(6px, 1.9cqw, 11px);
+        line-height: 1.5;
+        color: var(--yellow);
+        white-space: nowrap;
+      }
+      #lives {
+        margin-top: 0.5em;
+        display: flex;
+        justify-content: center;
+        gap: 5px;
+      }
+      #lives svg {
+        width: clamp(12px, 3.4cqw, 19px);
+        height: auto;
+        display: block;
+        color: var(--red);
+        filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.55));
+      }
+      #lives svg.lost { color: #454b5c; opacity: 0.55; filter: none; }
+
+      #mute {
+        position: absolute;
+        top: 14%;
+        right: 15.5%;
+        width: 36px;
+        height: 36px;
+        min-height: 36px;
+        padding: 0;
+        display: grid;
+        place-items: center;
+        background: var(--panel);
+        border: 3px solid rgba(255, 247, 214, 0.75);
+        border-radius: 50%;
+        color: var(--ink);
+        cursor: pointer;
+        z-index: 5;
+      }
+      #mute svg { width: 18px; height: 18px; display: block; }
+      #mute .waves { display: block; }
+      #mute .slash { display: none; }
+      #mute[aria-pressed="true"] .waves { display: none; }
+      #mute[aria-pressed="true"] .slash { display: block; }
+
+      /* ---------- Center banner (start / crash / pause) ---------- */
+      #banner {
+        position: absolute;
+        top: 43.5%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: 71%;
+        max-width: 430px;
+        padding: 4% 4.5% 4.5%;
+        background: var(--panel);
+        border: 4px solid var(--yellow);
+        box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.5);
+        text-align: center;
+        pointer-events: none;
+        z-index: 4;
+        transition: opacity 0.18s ease, transform 0.18s ease;
+      }
+      #banner.hidden { opacity: 0; transform: translate(-50%, -46%); }
+      #banner h1 {
+        margin: 0;
+        font-size: clamp(15px, 5.4cqw, 34px);
+        line-height: 1.35;
+        font-weight: 400;
+        color: var(--yellow);
+        text-shadow: 0.55cqw 0.55cqw 0 var(--red);
+      }
+      #banner .how {
+        margin: 0.9em 0 0;
+        font-size: clamp(7px, 2.3cqw, 13px);
+        line-height: 1.8;
+        color: var(--ink);
+      }
+      #banner .stats {
+        margin: 1em 0 0;
+        font-size: clamp(8px, 2.6cqw, 14px);
+        line-height: 2;
+        color: #fff;
+        display: none;
+      }
+      #banner .stats b { color: var(--yellow); font-weight: 400; }
+      #banner .go {
+        margin: 1em 0 0;
+        font-size: clamp(9px, 3cqw, 16px);
+        line-height: 1.6;
+        color: #7bf1a8;
+        animation: blink 1s steps(2, start) infinite;
+      }
+      @keyframes blink { 50% { opacity: 0.15; } }
+      @media (prefers-reduced-motion: reduce) {
+        #banner .go { animation: none; }
+        #banner { transition: none; }
+      }
+
+      /* ---------- Steering hint while driving ---------- */
+      #hint {
+        position: absolute;
+        bottom: 2.8%;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 0.55em 0.9em;
+        background: var(--panel);
+        border: 3px solid rgba(255, 247, 214, 0.8);
+        font-size: clamp(8px, 2.4cqw, 13px);
+        white-space: nowrap;
+        pointer-events: none;
+        z-index: 3;
+        opacity: 0;
+        transition: opacity 0.3s ease;
+      }
+      #hint.show { opacity: 1; }
+
+      .sr-only {
+        position: absolute; width: 1px; height: 1px;
+        overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="stage" tabindex="0" role="application"
+          aria-label="Pixel driving game. Drag left and right, or use the arrow keys, to steer between lanes and dodge traffic. You have three lives and each obstacle hit costs one. Rare heart pickups restore one life.">
+      <canvas id="game" width="160" height="160" aria-hidden="true"></canvas>
+
+      <div id="hud" aria-hidden="true">
+        <div id="score">00000</div>
+        <div id="sub">HI 00000 · 0 KM/H</div>
+        <div id="lives">
+          <svg viewBox="0 0 7 6" shape-rendering="crispEdges"><path fill="currentColor" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg>
+          <svg viewBox="0 0 7 6" shape-rendering="crispEdges"><path fill="currentColor" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg>
+          <svg viewBox="0 0 7 6" shape-rendering="crispEdges"><path fill="currentColor" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg>
+        </div>
+      </div>
+
+      <button id="mute" type="button" aria-label="Mute sound" aria-pressed="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+             stroke-linecap="square" aria-hidden="true">
+          <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"></path>
+          <path class="waves" d="M16 9c1.2 1.8 1.2 4.2 0 6M18.5 6.5c2.4 3.4 2.4 7.6 0 11"></path>
+          <path class="slash" d="M16 9l6 6M22 9l-6 6"></path>
+        </svg>
+      </button>
+
+      <div id="banner">
+        <h1 id="banner-title">PIXEL DRIVE</h1>
+        <p class="how" id="banner-how">DRAG ◀ ▶ TO STEER</p>
+        <p class="stats" id="banner-stats"></p>
+        <p class="go" id="banner-go">TAP TO START</p>
+      </div>
+
+      <div id="hint" aria-hidden="true">◀ DRAG ▶</div>
+      <p class="sr-only" id="live" aria-live="polite"></p>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+
+        /* ================= World constants (160x160 pixel grid) ================= */
+        var W = 160, H = 160;
+        var ROAD_L = 35, ROAD_R = 125;              // asphalt edges
+        var LANES = [50, 80, 110];                  // lane centers
+        var PLAYER_Y = 124;                         // fixed: the car never moves up/down
+        var PLAYER_W = 17, PLAYER_H = 29;
+        /* Every obstacle travels at exactly this fraction of road speed,
+           whatever its type. With one shared speed, obstacles can never
+           catch up to each other, so the spacing they spawn with is the
+           spacing they keep: no overlaps, no walls closing up. */
+        var OBSTACLE_FACTOR = 0.75;
+        var SPAWN_BOTTOM = -16;                     // new rows enter just off-screen, bottoms aligned
+        var MIN_ROW_GAP = 36;                       // edge-to-edge gap between rows: more than a car length (29)
+
+        var canvas = document.getElementById("game");
+        var ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+
+        var stage = document.getElementById("stage");
+        var scoreEl = document.getElementById("score");
+        var subEl = document.getElementById("sub");
+        var banner = document.getElementById("banner");
+        var bannerTitle = document.getElementById("banner-title");
+        var bannerHow = document.getElementById("banner-how");
+        var bannerStats = document.getElementById("banner-stats");
+        var bannerGo = document.getElementById("banner-go");
+        var hint = document.getElementById("hint");
+        var livesEl = document.getElementById("lives");
+        var live = document.getElementById("live");
+        var muteBtn = document.getElementById("mute");
+
+        /* ================= State ================= */
+        var state = "ready";        // ready | playing | paused | crashed | over
+        var playerX = LANES[1], targetX = LANES[1], lean = 0;
+        var speed = 0;              // road speed, px/sec
+        var scroll = 0;             // total road distance scrolled, px
+        var bonus = 0, best = 0, elapsed = 0, runDist = 0;
+        var obstacles = [], pickups = [], trees = [], particles = [], popups = [];
+        var lives = 3, invuln = 0, hitFlash = 0, heartWait = 0;
+        var extraGap = 0, spawnDelay = 0, lastFreeLanes = [0, 1, 2];
+        var crashTimer = 0, overAt = 0, shake = 0, hintTimer = 0, steered = false;
+        var time = 0;
+
+        var CAR_COLORS = [
+          ["#2f6fd0", "#1c4a8f"], ["#f2a007", "#b97800"], ["#7b4fc9", "#55339a"],
+          ["#e8e8ec", "#b9b9c4"], ["#18a999", "#0f7a6e"], ["#e05a8a", "#a83a63"],
+          ["#5a6572", "#39414b"], ["#8bc34a", "#5d8a2e"]
+        ];
+
+        function rand(a, b) { return a + Math.random() * (b - a); }
+        function irand(a, b) { return Math.floor(rand(a, b + 1)); }
+        function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+        function pad(n) { n = Math.max(0, Math.floor(n)); var s = "" + n; while (s.length < 5) s = "0" + s; return s; }
+        function score() { return Math.floor(runDist / 10) + bonus; }
+
+        /* Seed roadside trees on both grass verges. */
+        function seedTrees() {
+          trees = [];
+          for (var i = 0; i < 14; i++) {
+            trees.push({
+              side: i % 2 === 0 ? 0 : 1,
+              x: 0, y: (i / 14) * (H + 40) - 20,
+              s: irand(0, 2), apples: Math.random() < 0.3
+            });
+            var t = trees[trees.length - 1];
+            t.x = t.side === 0 ? rand(9, 24) : rand(136, 151);
+          }
+        }
+        seedTrees();
+
+        /* ================= Sound (tiny WebAudio blips) ================= */
+        var audio = null, muted = false;
+        function ensureAudio() {
+          if (!audio) {
+            try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audio = null; }
+          }
+          if (audio && audio.state === "suspended") audio.resume();
+        }
+        function blip(freq, dur, type, vol, slideTo) {
+          if (!audio || muted) return;
+          var t = audio.currentTime;
+          var o = audio.createOscillator(), g = audio.createGain();
+          o.type = type || "square";
+          o.frequency.setValueAtTime(freq, t);
+          if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+          g.gain.setValueAtTime(vol || 0.05, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          o.connect(g); g.connect(audio.destination);
+          o.start(t); o.stop(t + dur + 0.02);
+        }
+        function crashSound() {
+          if (!audio || muted) return;
+          var t = audio.currentTime, len = audio.sampleRate * 0.35;
+          var buf = audio.createBuffer(1, len, audio.sampleRate);
+          var d = buf.getChannelData(0);
+          for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+          var src = audio.createBufferSource(); src.buffer = buf;
+          var g = audio.createGain(); g.gain.value = 0.16;
+          var f = audio.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 900;
+          src.connect(f); f.connect(g); g.connect(audio.destination);
+          src.start(t);
+          blip(160, 0.35, "sawtooth", 0.07, 40);
+        }
+        muteBtn.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+        muteBtn.addEventListener("click", function (e) {
+          e.stopPropagation();
+          muted = !muted;
+          muteBtn.setAttribute("aria-pressed", muted ? "true" : "false");
+          muteBtn.setAttribute("aria-label", muted ? "Unmute sound" : "Mute sound");
+          if (!muted) { ensureAudio(); blip(880, 0.08, "square", 0.04); }
+        });
+
+        /* ================= Spawning ================= */
+        function makeObstacle(lane) {
+          var roll = Math.random(), type;
+          if (roll < 0.52) type = "car";
+          else if (roll < 0.66) type = "truck";
+          else if (roll < 0.82) type = "cone";
+          else if (roll < 0.92) type = "barrel";
+          else type = "barrier";
+
+          /* No per-obstacle speed: everything moves at OBSTACLE_FACTOR. */
+          var o = { lane: lane, x: LANES[lane], y: 0, type: type, counted: false, harmless: false, dead: false };
+          if (type === "car") {
+            o.w = 17; o.h = 29;
+            var c = CAR_COLORS[irand(0, CAR_COLORS.length - 1)];
+            o.body = c[0]; o.dark = c[1];
+            o.kind = Math.random() < 0.16 ? "taxi" : (Math.random() < 0.14 ? "police" : "sedan");
+            if (o.kind === "taxi") { o.body = "#ffd23f"; o.dark = "#c79a12"; }
+            if (o.kind === "police") { o.body = "#eef1f6"; o.dark = "#232a38"; }
+          } else if (type === "truck") {
+            o.w = 19; o.h = 40;
+            var tc = CAR_COLORS[irand(0, CAR_COLORS.length - 1)];
+            o.body = tc[0]; o.dark = tc[1];
+          } else if (type === "cone") {
+            o.w = 13; o.h = 14;
+          } else if (type === "barrel") {
+            o.w = 14; o.h = 14;
+          } else { /* barrier: 26 wide in a 30-wide lane, so it never
+                      reaches into the neighbouring lane */
+            o.w = 26; o.h = 10;
+          }
+          /* Bottoms aligned within a row, so the row gap is exact. */
+          o.y = SPAWN_BOTTOM - o.h / 2;
+          return o;
+        }
+
+        /* A new row may only enter once the row ahead of it has moved far
+           enough down: at least MIN_ROW_GAP (more than one car length)
+           edge-to-edge, and more at high speed so there is always about
+           half a second between rows to change lanes. Because every
+           obstacle shares one speed, that gap never shrinks afterwards. */
+        function canSpawnRow() {
+          var topmost = Infinity;
+          obstacles.forEach(function (o) {
+            if (!o.dead) topmost = Math.min(topmost, o.y - o.h / 2);
+          });
+          pickups.forEach(function (p) { topmost = Math.min(topmost, p.y - (p.kind === "heart" ? 8 : 6)); });
+          if (topmost === Infinity) return true;
+          var needed = Math.max(MIN_ROW_GAP, speed * OBSTACLE_FACTOR * 0.5) + extraGap;
+          return topmost - SPAWN_BOTTOM >= needed;
+        }
+
+        function spawnRow() {
+          var difficulty = clamp(elapsed / 75, 0, 1);
+          var doubleChance = 0.14 + difficulty * 0.26;
+          var chosen;
+          if (Math.random() < doubleChance) {
+            /* Two blocked lanes, one always left open. The open lane is
+               never more than one lane away from a lane the previous row
+               left open, so the escape route never jumps across the road. */
+            var openOptions = [0, 1, 2].filter(function (lane) {
+              return lastFreeLanes.some(function (l) { return Math.abs(l - lane) <= 1; });
+            });
+            var open = openOptions[irand(0, openOptions.length - 1)];
+            chosen = [0, 1, 2].filter(function (lane) { return lane !== open; });
+          } else {
+            chosen = [irand(0, 2)];
+          }
+          /* Distinct lanes, 30px apart, widest obstacle 26px: obstacles in
+             a row can never overlap each other either. */
+          chosen.forEach(function (lane) { obstacles.push(makeObstacle(lane)); });
+          lastFreeLanes = [0, 1, 2].filter(function (lane) { return chosen.indexOf(lane) === -1; });
+          extraGap = rand(0, 24); /* a little random breathing room on top of the minimum */
+
+          /* Rarely, a heart instead of a coin: only while the player is
+             hurt (so it is never wasted at full lives) and never more
+             than one on screen. A 5% roll per row makes it far rarer
+             than coins, with a pity timer so a long hurt stretch is
+             guaranteed one within about 22 seconds. Like coins it sits
+             in a lane this row leaves free, bottom-aligned with the row,
+             and travels at obstacle speed, so it can never drift into
+             an obstacle. */
+          var heartOnScreen = pickups.some(function (p) { return p.kind === "heart"; });
+          if (lives < 3 && !heartOnScreen && (heartWait >= 22 || Math.random() < 0.05)) {
+            var hl = lastFreeLanes[irand(0, lastFreeLanes.length - 1)];
+            pickups.push({ kind: "heart", x: LANES[hl], y: SPAWN_BOTTOM - 8, taken: false });
+            heartWait = 0;
+          } else if (Math.random() < 0.3) {
+            /* Occasionally drop a coin in a lane this row leaves free. */
+            var fl = lastFreeLanes[irand(0, lastFreeLanes.length - 1)];
+            pickups.push({ kind: "coin", x: LANES[fl], y: SPAWN_BOTTOM - 5.5, taken: false });
+          }
+        }
+
+        /* ================= Game flow ================= */
+        function showBanner(title, how, stats, go) {
+          bannerTitle.innerHTML = title;
+          bannerHow.innerHTML = how || "";
+          bannerHow.style.display = how ? "block" : "none";
+          bannerStats.innerHTML = stats || "";
+          bannerStats.style.display = stats ? "block" : "none";
+          bannerGo.textContent = go || "";
+          banner.classList.remove("hidden");
+        }
+        function hideBanner() { banner.classList.add("hidden"); }
+
+        function updateLives() {
+          for (var i = 0; i < livesEl.children.length; i++) {
+            livesEl.children[i].classList.toggle("lost", i >= lives);
+          }
+        }
+
+        function startGame() {
+          obstacles = []; pickups = []; particles = []; popups = [];
+          playerX = LANES[1]; targetX = LANES[1]; lean = 0;
+          speed = 58; bonus = 0; elapsed = 0; runDist = 0;
+          lives = 3; invuln = 0; hitFlash = 0; heartWait = 0; updateLives();
+          extraGap = rand(0, 18); spawnDelay = 0.75; lastFreeLanes = [0, 1, 2];
+          shake = 0;
+          steered = false; hintTimer = 3.2;
+          state = "playing";
+          hideBanner();
+          hint.classList.add("show");
+          live.textContent = "Driving with three lives. Drag left and right to steer.";
+          blip(523, 0.09, "square", 0.045);
+          setTimeout(function () { blip(784, 0.12, "square", 0.045); }, 90);
+        }
+
+        /* Every obstacle costs one life. The obstacle that was hit is
+           wrecked and removed, and the player flashes invulnerable
+           briefly so one mistake cannot chain into the next row. Only
+           running out of lives ends the run. */
+        function hitObstacle(o) {
+          var vehicle = o.type === "car" || o.type === "truck";
+          lives = Math.max(0, lives - 1);
+          updateLives();
+          o.dead = true;
+          hitFlash = 0.35;
+          popups.push({
+            x: clamp(playerX, 42, 118), y: PLAYER_Y - 24,
+            text: "-1 LIFE",
+            c: vehicle ? "#ff5964" : "#ffb35c", life: 1.0
+          });
+          if (lives <= 0) {
+            live.textContent = "Out of lives.";
+            crash();
+            return;
+          }
+          invuln = 1.15;
+          shake = vehicle ? 5 : 3.5;
+          if (vehicle) crashSound(); else blip(180, 0.22, "sawtooth", 0.06, 60);
+          if (navigator.vibrate) navigator.vibrate(vehicle ? 120 : 60);
+          var cols = ["#ffd23f", "#f4841f", "#e63946", "#5a6572", "#fff7d6"];
+          for (var i = 0; i < (vehicle ? 30 : 18); i++) {
+            particles.push({
+              x: (playerX + o.x) / 2 + rand(-7, 7), y: PLAYER_Y + rand(-12, 12),
+              vx: rand(-55, 55), vy: rand(-70, 30),
+              life: rand(0.35, 0.8), max: 0.8,
+              c: cols[irand(0, cols.length - 1)], s: irand(1, 3)
+            });
+          }
+          live.textContent = (vehicle ? "Vehicle hit, one life lost. " : "Obstacle hit, one life lost. ") +
+            lives + (lives === 1 ? " life" : " lives") + " left.";
+        }
+
+        function crash() {
+          state = "crashed";
+          crashTimer = 0.95;
+          shake = 5;
+          hint.classList.remove("show");
+          crashSound();
+          if (navigator.vibrate) navigator.vibrate(120);
+          var cols = ["#ffd23f", "#f4841f", "#e63946", "#5a6572", "#fff7d6"];
+          for (var i = 0; i < 42; i++) {
+            particles.push({
+              x: playerX + rand(-7, 7), y: PLAYER_Y + rand(-12, 12),
+              vx: rand(-55, 55), vy: rand(-70, 30),
+              life: rand(0.4, 0.95), max: 0.95,
+              c: cols[irand(0, cols.length - 1)], s: irand(1, 3)
+            });
+          }
+        }
+
+        function gameOver() {
+          state = "over";
+          overAt = time;
+          shake = 0;
+          if (navigator.vibrate) navigator.vibrate(0);
+          var s = score();
+          var isBest = s > best;
+          if (isBest) best = s;
+          showBanner(
+            "CRASHED!",
+            "",
+            "SCORE <b>" + pad(s) + "</b><br />" +
+              (isBest ? "NEW BEST!" : "BEST&nbsp;&nbsp;<b>" + pad(best) + "</b>"),
+            "TAP TO RETRY"
+          );
+          live.textContent = "Crashed. Score " + s + ". Tap to retry.";
+        }
+
+        function pauseGame() {
+          if (state !== "playing") return;
+          state = "paused";
+          hint.classList.remove("show");
+          showBanner("PAUSED", "", "", "TAP TO RESUME");
+        }
+        function resumeGame() {
+          state = "playing";
+          hideBanner();
+          if (!steered) hint.classList.add("show");
+        }
+        document.addEventListener("visibilitychange", function () {
+          if (document.hidden) pauseGame();
+        });
+
+        /* ================= Update ================= */
+        function update(dt) {
+          time += dt;
+          if (state !== "paused") {
+            hitFlash = Math.max(0, hitFlash - dt);
+            /* The crash shake must wind down in every state, not just the
+               final "crashed" one: a hit that costs lives but leaves the
+               player driving sets shake while state stays "playing", and
+               without decaying it here the screen would vibrate forever. */
+            shake = Math.max(0, shake - 9 * dt);
+          }
+
+          if (state === "ready" || state === "over") {
+            speed += ((state === "ready" ? 34 : 0) - speed) * Math.min(1, dt * 2);
+            scroll += speed * dt;
+            moveScenery(dt);
+            moveObstacles(dt, false);
+            updateFx(dt);
+            return;
+          }
+          if (state === "paused") return;
+
+          if (state === "crashed") {
+            speed = Math.max(0, speed - 220 * dt);
+            scroll += speed * dt;
+            moveScenery(dt);
+            moveObstacles(dt, false);
+            updateFx(dt);
+            crashTimer -= dt;
+            if (crashTimer <= 0) gameOver();
+            return;
+          }
+
+          /* playing */
+          elapsed += dt;
+          speed = Math.min(138, 58 + elapsed * 1.55);
+          scroll += speed * dt;
+          runDist += speed * dt;
+          moveScenery(dt);
+
+          /* Steering: ease toward the finger's target, capped lateral speed. */
+          var dx = targetX - playerX;
+          var step = clamp(dx, -215 * dt, 215 * dt);
+          /* Extra smoothing so small drags feel gentle, big swipes stay fast. */
+          if (Math.abs(dx) < 26) step = dx * Math.min(1, dt * 14);
+          playerX += step;
+          lean += ((clamp(step / Math.max(dt, 0.001) / 215, -1, 1)) - lean) * Math.min(1, dt * 10);
+
+          if (hintTimer > 0) {
+            hintTimer -= dt;
+            if (hintTimer <= 0 || steered) hint.classList.remove("show");
+          }
+
+          /* Exhaust puffs */
+          if (Math.random() < dt * 22) {
+            particles.push({
+              x: playerX + rand(-4, 4), y: PLAYER_Y + 16,
+              vx: rand(-4, 4), vy: rand(26, 40),
+              life: rand(0.25, 0.45), max: 0.45, c: "rgba(210,215,225,0.55)", s: irand(1, 2)
+            });
+          }
+
+          if (invuln > 0) invuln -= dt;
+
+          /* Heart pity timer: counts only while hurt with no heart
+             already on its way; resets at full lives. */
+          if (lives >= 3) heartWait = 0;
+          else if (!pickups.some(function (p) { return p.kind === "heart"; })) heartWait += dt;
+
+          /* Spawning is gated on the actual gap to the row ahead, so the
+             one-car-space minimum holds whatever types were rolled. */
+          if (spawnDelay > 0) spawnDelay -= dt;
+          else if (canSpawnRow()) spawnRow();
+
+          moveObstacles(dt, true);
+          updateFx(dt);
+
+          /* Pickups */
+          pickups.forEach(function (p) {
+            /* Pickups travel at obstacle speed too, so they never drift
+               into an obstacle ahead of them. */
+            p.y += speed * OBSTACLE_FACTOR * dt;
+            if (!p.taken && Math.abs(p.x - playerX) < 13 && Math.abs(p.y - PLAYER_Y) < 17) {
+              p.taken = true;
+              if (p.kind === "heart") {
+                lives = Math.min(3, lives + 1);
+                updateLives();
+                popups.push({ x: clamp(p.x, 42, 118), y: p.y - 10, text: "+1 LIFE", c: "#ff7b9c", life: 1.0 });
+                blip(784, 0.09, "square", 0.045);
+                setTimeout(function () { blip(988, 0.09, "square", 0.045); }, 80);
+                setTimeout(function () { blip(1318, 0.14, "square", 0.045); }, 160);
+                var hcols = ["#e63946", "#ff7b9c", "#fff7d6"];
+                for (var j = 0; j < 12; j++) {
+                  particles.push({
+                    x: p.x, y: p.y, vx: rand(-38, 38), vy: rand(-46, 6),
+                    life: rand(0.3, 0.6), max: 0.6, c: hcols[irand(0, hcols.length - 1)], s: irand(1, 2)
+                  });
+                }
+                live.textContent = "Heart collected. " + lives + (lives === 1 ? " life" : " lives") + " left.";
+              } else {
+                bonus += 100;
+                popups.push({ x: p.x, y: p.y - 8, text: "+100", c: "#ffd23f", life: 0.8 });
+                blip(1180, 0.09, "square", 0.04, 1560);
+                for (var i = 0; i < 8; i++) {
+                  particles.push({
+                    x: p.x, y: p.y, vx: rand(-34, 34), vy: rand(-40, 10),
+                    life: rand(0.25, 0.5), max: 0.5, c: "#ffd23f", s: 1
+                  });
+                }
+              }
+            }
+          });
+          pickups = pickups.filter(function (p) { return !p.taken && p.y < H + 16; });
+        }
+
+        function moveScenery(dt) {
+          trees.forEach(function (t) {
+            t.y += speed * dt;
+            if (t.y > H + 22) {
+              t.y = -22 - rand(0, 26);
+              t.x = t.side === 0 ? rand(9, 24) : rand(136, 151);
+              t.s = irand(0, 2);
+              t.apples = Math.random() < 0.3;
+            }
+          });
+        }
+
+        function moveObstacles(dt, canCrash) {
+          obstacles.forEach(function (o) {
+            /* One shared speed for every obstacle type: relative spacing
+               is frozen, so obstacles never converge or overlap. */
+            o.y += speed * OBSTACLE_FACTOR * dt;
+
+            if (canCrash && state === "playing" && !o.dead) {
+              /* Collision: shrunk boxes so close shaves feel fair. */
+              var overlapX = Math.abs(o.x - playerX) < (o.w + PLAYER_W) / 2 - 3.5;
+              var overlapY = Math.abs(o.y - PLAYER_Y) < (o.h + PLAYER_H) / 2 - 4;
+              if (overlapX && overlapY) {
+                if (invuln > 0) o.harmless = true; /* passed through while flashing: it cannot hit later */
+                else if (!o.harmless) hitObstacle(o);
+                return;
+              }
+
+              /* Near miss: squeezed past in the next lane over. */
+              if (!o.counted && !o.harmless && o.y - o.h / 2 > PLAYER_Y + PLAYER_H / 2) {
+                o.counted = true;
+                var gap = Math.abs(o.x - playerX);
+                if (gap >= (o.w + PLAYER_W) / 2 - 3.5 && gap < 30 && o.h >= 14) {
+                  bonus += 50;
+                  popups.push({
+                    x: clamp((o.x + playerX) / 2, 44, 116), y: PLAYER_Y - 20,
+                    text: "NEAR +50", c: "#7bf1a8", life: 0.85
+                  });
+                  blip(940, 0.07, "square", 0.03, 1240);
+                }
+              }
+            }
+          });
+          obstacles = obstacles.filter(function (o) { return !o.dead && o.y - o.h / 2 < H + 24; });
+        }
+
+        function updateFx(dt) {
+          particles.forEach(function (p) {
+            p.x += p.vx * dt; p.y += p.vy * dt;
+            p.vy += (state === "crashed" ? 130 : 0) * dt;
+            p.life -= dt;
+          });
+          particles = particles.filter(function (p) { return p.life > 0; });
+          popups.forEach(function (p) { p.y -= 17 * dt; p.life -= dt; });
+          popups = popups.filter(function (p) { return p.life > 0; });
+        }
+
+        /* ================= Pixel drawing helpers ================= */
+        function r(x, y, w, h, c) {
+          ctx.fillStyle = c;
+          ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+        }
+        /* Stepped-corner block: the chunky rounded shape of pixel sprites. */
+        function block(cx, cy, w, h, c) {
+          r(cx - w / 2 + 2, cy - h / 2, w - 4, h, c);
+          r(cx - w / 2, cy - h / 2 + 2, w, h - 4, c);
+          r(cx - w / 2 + 1, cy - h / 2 + 1, w - 2, h - 2, c);
+        }
+        /* Deterministic speckle so road/grass texture scrolls with the world. */
+        function hash(a, b) {
+          var n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+          return n - Math.floor(n);
+        }
+
+        function drawWorld() {
+          var off = Math.floor(scroll);
+
+          /* Grass: scrolling mow stripes + speckles + flowers */
+          for (var y = 0; y < H; y += 16) {
+            var band = Math.floor((y + off) / 16) % 2 === 0;
+            r(0, y - (off % 16), W, 16, band ? "#3d9b40" : "#35913a");
+          }
+          for (var gy = 0; gy < 11; gy++) {
+            for (var gx = 0; gx < 11; gx++) {
+              var wy = gy * 16 - (off % 16);
+              var row = Math.floor((gy * 16 + off) / 16);
+              var h1 = hash(gx, row);
+              if (h1 > 0.55) {
+                var sx = gx * 16 + Math.floor(h1 * 13);
+                if (sx < ROAD_L - 6 || sx > ROAD_R + 4) {
+                  r(sx, wy + Math.floor(hash(row, gx) * 13), 2, 2,
+                    h1 > 0.93 ? "#ffd7ec" : "#2c7a30");
+                }
+              }
+            }
+          }
+
+          /* Rumble strips */
+          for (var ry = -16; ry < H + 16; ry += 12) {
+            var seg = Math.floor((ry + off) / 12) % 2 === 0;
+            var yy = ry - (off % 12);
+            r(ROAD_L - 5, yy, 5, 12, seg ? "#e63946" : "#f4f1e6");
+            r(ROAD_R, yy, 5, 12, seg ? "#f4f1e6" : "#e63946");
+          }
+
+          /* Asphalt */
+          r(ROAD_L, 0, ROAD_R - ROAD_L, H, "#3b404b");
+          for (var ay = 0; ay < 11; ay++) {
+            for (var ax = 0; ax < 6; ax++) {
+              var arow = Math.floor((ay * 16 + off) / 16);
+              var ah = hash(ax + 40, arow);
+              if (ah > 0.45) {
+                r(ROAD_L + 4 + ax * 15 + Math.floor(ah * 10),
+                  ay * 16 - (off % 16) + Math.floor(hash(arow, ax) * 13),
+                  2, 1, ah > 0.8 ? "#4a505d" : "#31363f");
+              }
+            }
+          }
+
+          /* Edge lines */
+          r(ROAD_L + 1, 0, 2, H, "#f4f1e6");
+          r(ROAD_R - 3, 0, 2, H, "#f4f1e6");
+
+          /* Lane dashes */
+          for (var dy = -28; dy < H + 28; dy += 28) {
+            var dyy = dy - (off % 28);
+            r(64, dyy, 3, 15, "#ffd23f");
+            r(94, dyy, 3, 15, "#ffd23f");
+          }
+
+          trees.forEach(drawTree);
+        }
+
+        function drawTree(t) {
+          var s = [13, 16, 19][t.s];
+          r(t.x - s / 2 + 2, t.y + s / 2 - 2, s, 3, "rgba(0,0,0,0.18)"); /* shadow */
+          r(t.x - 1, t.y + s / 2 - 4, 3, 5, "#6d4c2f");                    /* trunk */
+          block(t.x, t.y, s, s, "#1f6b2a");
+          block(t.x, t.y - 1, s - 4, s - 4, "#2c8a38");
+          block(t.x - 2, t.y - 3, s - 9, s - 9, "#3da84a");
+          r(t.x - s / 4, t.y - s / 4, 2, 2, "#57c465");
+          r(t.x + s / 5, t.y + 1, 2, 2, "#57c465");
+          if (t.apples) {
+            r(t.x - 3, t.y + 2, 2, 2, "#e63946");
+            r(t.x + 3, t.y - 4, 2, 2, "#e63946");
+            r(t.x + 1, t.y + 4, 2, 2, "#ffd23f");
+          }
+        }
+
+        function drawCar(x, y, body, dark, kind, isPlayer) {
+          /* Shadow + wheels */
+          block(x + 2, y + 3, 17, 29, "rgba(0,0,0,0.30)");
+          r(x - 10, y - 10, 3, 7, "#14161c"); r(x + 7, y - 10, 3, 7, "#14161c");
+          r(x - 10, y + 4, 3, 7, "#14161c");  r(x + 7, y + 4, 3, 7, "#14161c");
+          r(x - 9, y - 8, 1, 2, "#8a919e");   r(x + 8, y - 8, 1, 2, "#8a919e");
+          r(x - 9, y + 6, 1, 2, "#8a919e");   r(x + 8, y + 6, 1, 2, "#8a919e");
+
+          /* Body with dark outline */
+          block(x, y, 18, 30, "#14161c");
+          block(x, y, 16, 28, body);
+          r(x - 6, y - 13, 12, 2, dark);                    /* front lip */
+          if (kind === "police") r(x - 7, y - 2, 14, 9, "#232a38"); /* police band */
+
+          /* Racing stripe (player) */
+          if (isPlayer) {
+            r(x - 2, y - 13, 4, 26, "#fff7d6");
+            r(x - 1, y - 13, 2, 26, "#ffd23f");
+          }
+
+          /* Headlights + grille, taillights */
+          r(x - 6, y - 13, 3, 2, "#fff3b0"); r(x + 3, y - 13, 3, 2, "#fff3b0");
+          r(x - 2, y - 13, 4, 2, "#232a38");
+          r(x - 6, y + 11, 3, 2, "#ff5964"); r(x + 3, y + 11, 3, 2, "#ff5964");
+
+          /* Mirrors */
+          r(x - 10, y - 6, 2, 3, dark); r(x + 8, y - 6, 2, 3, dark);
+
+          /* Windshield, roof, rear window */
+          r(x - 5, y - 9, 10, 2, "#9fd8ef");
+          r(x - 6, y - 7, 12, 3, "#5ea9c9");
+          r(x - 6, y - 4, 12, 9, body);
+          r(x - 6, y - 4, 12, 1, dark);
+          if (isPlayer) { r(x - 2, y - 4, 4, 9, "#fff7d6"); r(x - 1, y - 4, 2, 9, "#ffd23f"); }
+          if (kind === "police") r(x - 6, y - 4, 12, 9, "#232a38");
+          r(x - 6, y + 5, 12, 3, "#5ea9c9");
+          r(x - 5, y + 8, 10, 1, "#9fd8ef");
+          /* Glass shine */
+          r(x - 4, y - 8, 2, 3, "rgba(255,255,255,0.65)");
+          r(x + 2, y + 5, 2, 2, "rgba(255,255,255,0.5)");
+
+          if (kind === "taxi") {
+            r(x - 4, y - 2, 8, 5, "#14161c");
+            r(x - 3, y - 1, 6, 3, "#fff7d6");
+            r(x - 1, y, 2, 1, "#14161c");
+          }
+          if (kind === "police") {
+            var flash = Math.floor(time * 6) % 2 === 0;
+            r(x - 6, y - 2, 6, 4, flash ? "#ff2e3e" : "#7a1220");
+            r(x, y - 2, 6, 4, flash ? "#123a7a" : "#2e7bff");
+          }
+          if (isPlayer) {
+            /* Spoiler */
+            r(x - 6, y + 9, 2, 3, "#14161c"); r(x + 4, y + 9, 2, 3, "#14161c");
+            r(x - 9, y + 12, 18, 3, "#14161c");
+            r(x - 9, y + 12, 18, 1, "#ffd23f");
+          }
+        }
+
+        function drawTruck(o) {
+          var x = o.x, y = o.y;
+          block(x + 2, y + 3, 19, 40, "rgba(0,0,0,0.30)");
+          r(x - 11, y - 16, 3, 7, "#14161c"); r(x + 8, y - 16, 3, 7, "#14161c");
+          r(x - 11, y + 9, 3, 7, "#14161c");  r(x + 8, y + 9, 3, 7, "#14161c");
+          /* Cab */
+          block(x, y - 14, 18, 13, "#14161c");
+          block(x, y - 14, 16, 11, o.body);
+          r(x - 6, y - 19, 3, 2, "#fff3b0"); r(x + 3, y - 19, 3, 2, "#fff3b0");
+          r(x - 6, y - 16, 12, 4, "#5ea9c9");
+          r(x - 4, y - 16, 2, 3, "rgba(255,255,255,0.65)");
+          /* Cargo box */
+          r(x - 9, y - 7, 18, 27, "#14161c");
+          r(x - 8, y - 6, 16, 25, "#eef1f6");
+          r(x - 8, y - 6, 16, 4, o.body);
+          r(x - 8, y + 8, 16, 3, o.body);
+          r(x - 1, y - 2, 2, 10, "#c9d1dd");
+          r(x - 6, y + 16, 3, 2, "#ff5964"); r(x + 3, y + 16, 3, 2, "#ff5964");
+        }
+
+        function drawCone(o) {
+          var x = o.x, y = o.y;
+          r(x - 6, y + 4, 13, 3, "rgba(0,0,0,0.28)");
+          r(x - 6, y + 3, 12, 3, "#b84a12");
+          r(x - 5, y + 1, 10, 2, "#f4841f");
+          r(x - 4, y - 1, 8, 2, "#fff7d6");
+          r(x - 3, y - 3, 6, 2, "#f4841f");
+          r(x - 2, y - 5, 4, 2, "#f4841f");
+          r(x - 1, y - 7, 2, 2, "#ffb35c");
+        }
+
+        function drawBarrel(o) {
+          var x = o.x, y = o.y;
+          block(x + 1, y + 2, 14, 14, "rgba(0,0,0,0.28)");
+          block(x, y, 14, 14, "#14161c");
+          block(x, y, 12, 12, "#f4841f");
+          r(x - 6, y - 2, 12, 3, "#fff7d6");
+          r(x - 6, y + 3, 12, 2, "#b84a12");
+          r(x - 3, y - 5, 2, 2, "#ffb35c");
+        }
+
+        function drawBarrier(o) {
+          var x = o.x, y = o.y;
+          r(x - 12, y + 4, 25, 3, "rgba(0,0,0,0.28)");
+          r(x - 11, y + 1, 3, 6, "#5a6572"); r(x + 8, y + 1, 3, 6, "#5a6572");
+          r(x - 13, y - 5, 26, 7, "#14161c");
+          r(x - 12, y - 4, 24, 5, "#fff7d6");
+          for (var i = 0; i < 4; i++) {
+            var bx = x - 12 + i * 6;
+            r(bx, y - 4, 3, 5, "#e63946");
+            r(bx + 3, y - 4, 1, 2, "#e63946");
+          }
+          var blinkOn = Math.floor(time * 3) % 2 === 0;
+          r(x - 2, y - 8, 4, 3, blinkOn ? "#ffd23f" : "#8a6d1a");
+        }
+
+        var HEART_MAP = [
+          ".XX...XX.",
+          "XXXX.XXXX",
+          "XXXXXXXXX",
+          "XXXXXXXXX",
+          ".XXXXXXX.",
+          "..XXXXX..",
+          "...XXX...",
+          "....X...."
+        ];
+        function drawHeart(p) {
+          /* Gentle bob and sparkle so the rare heart reads at a glance;
+             the sprite itself stays chunky pixel art, 18x16. */
+          var cy = p.y + Math.round(Math.sin(time * 4 + p.y * 0.05) * 1.5);
+          block(p.x, cy + 3, 18, 14, "rgba(0,0,0,0.25)");       /* shadow */
+          block(p.x, cy, 22, 18, "rgba(255,123,156,0.22)");      /* soft halo */
+          for (var pass = 0; pass < 2; pass++) {
+            var c = pass === 0 ? "#5c0e1a" : "#e63946";
+            var grow = pass === 0 ? 1 : 0;                        /* dark outline pass */
+            for (var row = 0; row < HEART_MAP.length; row++) {
+              for (var col = 0; col < 9; col++) {
+                if (HEART_MAP[row].charAt(col) === "X") {
+                  r(p.x - 9 + col * 2 - grow, cy - 8 + row * 2 - grow,
+                    2 + grow * 2, 2 + grow * 2, c);
+                }
+              }
+            }
+          }
+          r(p.x - 6, cy - 6, 3, 3, "#ff8fa8");                   /* highlight */
+          r(p.x - 6, cy - 6, 2, 2, "#fff7d6");
+          if (Math.floor(time * 4 + p.y) % 3 === 0) {
+            r(p.x + 10, cy - 8, 2, 2, "#ffd7e4");
+            r(p.x - 12, cy + 3, 2, 2, "#ffd7e4");
+          }
+        }
+
+        function drawPickup(p) {
+          if (p.kind === "heart") { drawHeart(p); return; }
+          var squash = Math.abs(Math.sin(time * 5 + p.y * 0.05));
+          var w = 4 + Math.round(squash * 7);
+          block(p.x, p.y + 2, w, 11, "rgba(0,0,0,0.25)");
+          block(p.x, p.y, w, 11, "#b8860b");
+          block(p.x, p.y, Math.max(2, w - 2), 9, "#ffd23f");
+          if (w > 7) r(p.x - 1, p.y - 3, 2, 6, "#fff3b0");
+          if (Math.floor(time * 4 + p.y) % 3 === 0) {
+            r(p.x + 7, p.y - 7, 2, 2, "#fff7d6");
+            r(p.x - 8, p.y + 4, 2, 2, "#fff7d6");
+          }
+        }
+
+        function draw() {
+          ctx.save();
+          if (shake > 0) {
+            ctx.translate(Math.round(rand(-shake, shake)), Math.round(rand(-shake, shake)));
+          }
+          drawWorld();
+
+          pickups.forEach(drawPickup);
+
+          /* Obstacles sorted so lower ones overlap upper ones naturally */
+          obstacles.slice().sort(function (a, b) { return a.y - b.y; }).forEach(function (o) {
+            if (o.type === "car") drawCar(o.x, o.y, o.body, o.dark, o.kind, false);
+            else if (o.type === "truck") drawTruck(o);
+            else if (o.type === "cone") drawCone(o);
+            else if (o.type === "barrel") drawBarrel(o);
+            else drawBarrier(o);
+          });
+
+          /* Player: fixed y, leans into steering. Hidden once wrecked. */
+          if (state !== "crashed" && state !== "over") {
+            ctx.save();
+            ctx.translate(Math.round(playerX), PLAYER_Y);
+            ctx.rotate(lean * 0.09);
+            ctx.translate(-Math.round(playerX), -PLAYER_Y);
+            /* Flash while invulnerable after a hit. */
+            if (invuln > 0 && Math.floor(time * 10) % 2 === 0) ctx.globalAlpha = 0.35;
+            drawCar(playerX, PLAYER_Y, "#e63946", "#a81f2d", "sedan", true);
+            ctx.restore();
+          } else if (state === "over") {
+            /* Wreck: darkened car, slight angle, smoke handled by particles */
+            ctx.save();
+            ctx.translate(Math.round(playerX), PLAYER_Y);
+            ctx.rotate(0.22);
+            ctx.translate(-Math.round(playerX), -PLAYER_Y);
+            drawCar(playerX, PLAYER_Y, "#6e2a30", "#471a1e", "sedan", true);
+            ctx.restore();
+          }
+
+          particles.forEach(function (p) {
+            ctx.globalAlpha = clamp(p.life / p.max, 0, 1);
+            r(p.x, p.y, p.s, p.s, p.c);
+          });
+          ctx.globalAlpha = 1;
+
+          popups.forEach(function (p) {
+            ctx.globalAlpha = clamp(p.life / 0.5, 0, 1);
+            ctx.font = "bold 7px 'Courier New', monospace";
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#000";
+            ctx.fillText(p.text, Math.round(p.x) + 1, Math.round(p.y) + 1);
+            ctx.fillStyle = p.c;
+            ctx.fillText(p.text, Math.round(p.x), Math.round(p.y));
+          });
+          ctx.globalAlpha = 1;
+          ctx.restore();
+
+          /* Red flash on losing lives */
+          if (hitFlash > 0) {
+            ctx.fillStyle = "rgba(230,57,70," + (0.28 * hitFlash / 0.35) + ")";
+            ctx.fillRect(0, 0, W, H);
+          }
+
+          /* Soft vignette so the round edge reads like a little screen */
+          var grad = ctx.createRadialGradient(80, 80, 58, 80, 80, 82);
+          grad.addColorStop(0, "rgba(0,0,0,0)");
+          grad.addColorStop(1, "rgba(0,0,0,0.28)");
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, W, H);
+        }
+
+        /* ================= HUD ================= */
+        var lastScore = -1, lastSub = "";
+        function updateHud() {
+          var s = score();
+          if (s !== lastScore) { lastScore = s; scoreEl.textContent = pad(s); }
+          var kmh = state === "playing" || state === "crashed" ? Math.round(speed * 1.08) : 0;
+          var sub = "HI " + pad(Math.max(best, s)) + " · " + kmh + " KM/H";
+          if (sub !== lastSub) { lastSub = sub; subEl.textContent = sub; }
+        }
+
+        /* ================= Main loop ================= */
+        var lastT = performance.now();
+        function frame(now) {
+          var dt = Math.min(0.05, (now - lastT) / 1000);
+          lastT = now;
+          update(dt);
+          draw();
+          updateHud();
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+
+        /* ================= Input: drag anywhere to steer ================= */
+        var dragging = false, dragId = null;
+        var dragStartX = 0, dragStartTarget = LANES[1], dragStartT = 0, dragMoved = 0;
+        var startedByDrag = false;
+
+        function stageScale() {
+          var rect = stage.getBoundingClientRect();
+          return { rect: rect, k: W / rect.width };
+        }
+
+        stage.addEventListener("pointerdown", function (e) {
+          e.preventDefault();
+          ensureAudio();
+          stage.focus({ preventScroll: true });
+          startedByDrag = false;
+
+          if (state === "ready") { startGame(); startedByDrag = true; }
+          else if (state === "over") {
+            if (time - overAt < 0.6) return;   /* ignore the crash tap itself */
+            startGame(); startedByDrag = true;
+          } else if (state === "paused") { resumeGame(); startedByDrag = true; }
+          else if (state === "crashed") { return; }
+
+          dragging = true;
+          dragId = e.pointerId;
+          dragStartX = e.clientX;
+          dragStartTarget = targetX;
+          dragStartT = performance.now();
+          dragMoved = 0;
+          try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+        });
+
+        stage.addEventListener("pointermove", function (e) {
+          if (!dragging || e.pointerId !== dragId || state !== "playing") return;
+          e.preventDefault();
+          var dxPx = e.clientX - dragStartX;
+          dragMoved = Math.max(dragMoved, Math.abs(dxPx));
+          if (dragMoved > 6) steered = true;
+          /* Relative drag: steer from wherever the finger lands, so the
+             finger never has to cover the car. Slight gain for lane hops. */
+          targetX = clamp(dragStartTarget + dxPx * stageScale().k * 1.25, 45, 115);
+        });
+
+        function endPointer(e) {
+          if (!dragging || e.pointerId !== dragId) return;
+          dragging = false;
+          /* A quick tap on either side hops one lane that way. */
+          var quick = performance.now() - dragStartT < 260;
+          if (state === "playing" && quick && dragMoved < 8 && !startedByDrag) {
+            var s = stageScale();
+            var tapX = (e.clientX - s.rect.left) * s.k;
+            var laneIdx = 0, bestDist = 1e9;
+            LANES.forEach(function (lx, i) {
+              var d = Math.abs(lx - playerX);
+              if (d < bestDist) { bestDist = d; laneIdx = i; }
+            });
+            if (tapX < playerX - 12 && laneIdx > 0) { targetX = LANES[laneIdx - 1]; steered = true; }
+            else if (tapX > playerX + 12 && laneIdx < 2) { targetX = LANES[laneIdx + 1]; steered = true; }
+          }
+        }
+        stage.addEventListener("pointerup", endPointer);
+        stage.addEventListener("pointercancel", endPointer);
+        stage.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+        /* Keyboard steering for desktop */
+        document.addEventListener("keydown", function (e) {
+          var k = e.key;
+          if (k === " " || k === "Enter") {
+            e.preventDefault();
+            ensureAudio();
+            if (state === "ready" || state === "over") startGame();
+            else if (state === "paused") resumeGame();
+            return;
+          }
+          if (k === "p" || k === "P" || k === "Escape") {
+            if (state === "playing") pauseGame();
+            else if (state === "paused") resumeGame();
+            return;
+          }
+          if (state !== "playing") return;
+          var dir = 0;
+          if (k === "ArrowLeft" || k === "a" || k === "A") dir = -1;
+          if (k === "ArrowRight" || k === "d" || k === "D") dir = 1;
+          if (dir !== 0) {
+            e.preventDefault();
+            steered = true;
+            var laneIdx = 0, bestDist = 1e9;
+            LANES.forEach(function (lx, i) {
+              var d = Math.abs(lx - targetX);
+              if (d < bestDist) { bestDist = d; laneIdx = i; }
+            });
+            targetX = LANES[clamp(laneIdx + dir, 0, 2)];
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>
