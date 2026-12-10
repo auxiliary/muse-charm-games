@@ -62,20 +62,17 @@
       }
 
       /* ---------- HUD ---------- */
+      /* Score and high score sit over the road with no panel behind
+         them, so they take no space from it; a hard pixel shadow
+         keeps them readable over asphalt, dashes, and traffic. */
       #hud {
         position: absolute;
         /* The Charm's camera sits at the top centre (roughly the top
-           64 of 480px, i.e. 13.3%), so the score card starts just
-           below it instead of hiding underneath. */
+           64 of 480px, i.e. 13.3%), so the score starts just below
+           it instead of hiding underneath. */
         top: 14.2%;
         left: 50%;
         transform: translateX(-50%);
-        min-width: 44%;
-        max-width: 58%;
-        padding: 1.2% 3.5% 1.4%;
-        background: var(--panel);
-        border: 3px solid rgba(255, 210, 63, 0.9);
-        box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.45);
         text-align: center;
         pointer-events: none;
         z-index: 3;
@@ -84,30 +81,74 @@
         font-size: clamp(11px, 4.2cqw, 24px);
         line-height: 1.15;
         color: #fff;
-        text-shadow: 2px 2px 0 #000;
+        text-shadow: 2px 2px 0 #000, -1px 1px 0 rgba(0, 0, 0, 0.6),
+          1px -1px 0 rgba(0, 0, 0, 0.6);
         white-space: nowrap;
       }
       #sub {
-        margin-top: 0.4em;
+        margin-top: 0.45em;
         font-size: clamp(6px, 1.9cqw, 11px);
         line-height: 1.5;
         color: var(--yellow);
+        text-shadow: 2px 2px 0 #000, -1px 1px 0 rgba(0, 0, 0, 0.6),
+          1px -1px 0 rgba(0, 0, 0, 0.6);
         white-space: nowrap;
       }
+
+      /* Lives and speed live on the right grass verge (the road and
+         its rumble strip end at about 81% of the width), stacked
+         under the mute button, also with no panel behind them. */
+      #side {
+        position: absolute;
+        top: 19.5%;
+        right: 0;
+        width: 18%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2.6cqw;
+        pointer-events: none;
+        z-index: 3;
+      }
       #lives {
-        margin-top: 0.4em;
         display: flex;
         justify-content: center;
-        gap: 5px;
+        gap: 4px;
       }
       #lives svg {
-        width: clamp(12px, 3.4cqw, 19px);
+        width: clamp(12px, 3.5cqw, 20px);
         height: auto;
         display: block;
         color: var(--red);
-        filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.55));
+        filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.65));
       }
-      #lives svg.lost { color: #454b5c; opacity: 0.55; filter: none; }
+      #lives svg.lost {
+        color: #1d222d;
+        opacity: 0.5;
+        filter: drop-shadow(1px 1px 0 rgba(255, 247, 214, 0.35));
+      }
+      #speed {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.35em;
+        text-align: center;
+      }
+      #speed-num {
+        font-size: clamp(11px, 3.6cqw, 21px);
+        line-height: 1.1;
+        color: #fff;
+        text-shadow: 2px 2px 0 #000, -1px 1px 0 rgba(0, 0, 0, 0.6),
+          1px -1px 0 rgba(0, 0, 0, 0.6);
+      }
+      #speed .unit {
+        font-size: clamp(6px, 1.8cqw, 10px);
+        line-height: 1.4;
+        color: var(--yellow);
+        text-shadow: 2px 2px 0 #000, -1px 1px 0 rgba(0, 0, 0, 0.6),
+          1px -1px 0 rgba(0, 0, 0, 0.6);
+        white-space: nowrap;
+      }
 
       #mute {
         position: absolute;
@@ -137,8 +178,8 @@
       /* ---------- Center banner (start / crash / pause) ---------- */
       #banner {
         position: absolute;
-        /* Sits a little lower than before so it clears the score card,
-           which moved down below the camera. */
+        /* Sits a little lower than before so it clears the score,
+           which sits below the camera. */
         top: 47.5%;
         left: 50%;
         transform: translate(-50%, -50%);
@@ -220,11 +261,18 @@
 
       <div id="hud" aria-hidden="true">
         <div id="score">00000</div>
-        <div id="sub">HI 00000 · 0 KM/H</div>
+        <div id="sub">HI 00000</div>
+      </div>
+
+      <div id="side" aria-hidden="true">
         <div id="lives">
           <svg viewBox="0 0 7 6" shape-rendering="crispEdges"><path fill="currentColor" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg>
           <svg viewBox="0 0 7 6" shape-rendering="crispEdges"><path fill="currentColor" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg>
           <svg viewBox="0 0 7 6" shape-rendering="crispEdges"><path fill="currentColor" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg>
+        </div>
+        <div id="speed">
+          <span id="speed-num">0</span>
+          <span class="unit">KM/H</span>
         </div>
       </div>
 
@@ -273,6 +321,7 @@
         var stage = document.getElementById("stage");
         var scoreEl = document.getElementById("score");
         var subEl = document.getElementById("sub");
+        var speedEl = document.getElementById("speed-num");
         var banner = document.getElementById("banner");
         var bannerTitle = document.getElementById("banner-title");
         var bannerHow = document.getElementById("banner-how");
@@ -1072,13 +1121,14 @@
         }
 
         /* ================= HUD ================= */
-        var lastScore = -1, lastSub = "";
+        var lastScore = -1, lastSub = "", lastKmh = -1;
         function updateHud() {
           var s = score();
           if (s !== lastScore) { lastScore = s; scoreEl.textContent = pad(s); }
-          var kmh = state === "playing" || state === "crashed" ? Math.round(speed * 1.08) : 0;
-          var sub = "HI " + pad(Math.max(best, s)) + " · " + kmh + " KM/H";
+          var sub = "HI " + pad(Math.max(best, s));
           if (sub !== lastSub) { lastSub = sub; subEl.textContent = sub; }
+          var kmh = state === "playing" || state === "crashed" ? Math.round(speed * 1.08) : 0;
+          if (kmh !== lastKmh) { lastKmh = kmh; speedEl.textContent = kmh; }
         }
 
         /* ================= Main loop ================= */
