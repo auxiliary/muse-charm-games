@@ -1,0 +1,1099 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark only" />
+<link rel="icon" href="data:," />
+<title>Scoundrel</title>
+<script id="hatch-space-target">
+  (() => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const root = document.documentElement;
+    const target = params.get("hatch_target");
+    if (target === "tv" || target === "charm") root.dataset.hatchTarget = target;
+    const widget = params.get("hatch_view") === "widget";
+    root.dataset.hatchView = widget ? "widget" : "app";
+    if (widget) {
+      root.dataset.hatchWidget = params.get("hatch_widget") || "default";
+      root.dataset.hatchInstance = params.get("hatch_instance") || "";
+      const sizes = ["small", "medium", "large", "watch", "watch_round"];
+      root.dataset.hatchSize = sizes.includes(params.get("hatch_size")) ? params.get("hatch_size") : "small";
+      const style = document.createElement("style");
+      style.textContent = 'html[data-hatch-view="widget"], html[data-hatch-view="widget"] body { background: transparent; }';
+      document.head.prepend(style);
+    }
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background: #0b0817;
+    font-family: "VT323", monospace;
+    color: #f2e7c9;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #stage {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #frame {
+    position: relative; flex: none;
+    width: 480px; height: 480px;
+    border-radius: 64px;
+    overflow: hidden;
+    touch-action: manipulation;
+    background:
+      radial-gradient(ellipse 150px 190px at 26px 210px, rgba(255,150,40,.20), transparent 70%),
+      radial-gradient(ellipse 150px 190px at 454px 210px, rgba(255,150,40,.20), transparent 70%),
+      radial-gradient(ellipse at 50% 34%, #2c2145 0%, #1b1430 55%, #100b20 100%);
+    box-shadow: 0 18px 50px rgba(0,0,0,.6), inset 0 0 0 4px rgba(0,0,0,.3), inset 0 0 90px rgba(0,0,0,.55);
+  }
+  html[data-hatch-target="charm"] #frame { border-radius: 0; box-shadow: inset 0 0 90px rgba(0,0,0,.55); }
+  /* stone brick courses */
+  #bricks {
+    position: absolute; inset: 0; pointer-events: none; opacity: .5;
+    background:
+      repeating-linear-gradient(0deg, transparent 0 30px, rgba(0,0,0,.35) 30px 33px),
+      repeating-linear-gradient(90deg, transparent 0 62px, rgba(0,0,0,.28) 62px 65px);
+    background-position: 0 0, 31px 0;
+    -webkit-mask-image: radial-gradient(ellipse at 50% 45%, transparent 30%, #000 95%);
+            mask-image: radial-gradient(ellipse at 50% 45%, transparent 30%, #000 95%);
+  }
+  #frame.shake { animation: frameShake .3s steps(5); }
+  @keyframes frameShake {
+    0%,100% { transform: translate(0,0) scale(var(--fit, 1)); }
+    25% { transform: translate(-4px,2px) scale(var(--fit, 1)); }
+    55% { transform: translate(4px,-2px) scale(var(--fit, 1)); }
+    80% { transform: translate(-2px,-1px) scale(var(--fit, 1)); }
+  }
+  #flash {
+    position: absolute; inset: 0; pointer-events: none; z-index: 40; opacity: 0;
+    box-shadow: inset 0 0 90px 30px rgba(220,30,40,.75);
+  }
+  #flash.heal { box-shadow: inset 0 0 90px 30px rgba(60,220,120,.55); }
+  #flash.go { animation: flashGo .45s steps(6); }
+  @keyframes flashGo { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+  button { font-family: inherit; cursor: pointer; }
+  button:focus-visible, .card:focus-visible { outline: 3px solid #ffd94d; outline-offset: 2px; }
+
+  /* ---- top pockets (clear of the camera, x176-304 y0-64) ---- */
+  #hudHp { position: absolute; left: 62px; top: 30px; width: 118px; z-index: 6; pointer-events: none; }
+  #hpRow { display: flex; align-items: center; gap: 8px; }
+  #hpHeart { width: 24px; height: 22px; flex: none; filter: drop-shadow(2px 2px 0 rgba(0,0,0,.5)); }
+  #hpNum {
+    font-family: "Press Start 2P", monospace; font-size: 19px; line-height: 1; color: #fff3d6;
+    text-shadow: 2px 2px 0 rgba(0,0,0,.55);
+  }
+  #hpNum.low { color: #ff5a5a; animation: hpPulse .7s steps(2) infinite alternate; }
+  @keyframes hpPulse { from { opacity: 1; } to { opacity: .45; } }
+  #hpBar {
+    margin-top: 5px; width: 112px; height: 11px; position: relative;
+    background: rgba(0,0,0,.55); border: 2px solid rgba(242,231,201,.5);
+  }
+  #hpFill { height: 100%; background: linear-gradient(180deg, #ff7a6b, #d92b3a); transition: width .3s steps(6); }
+  #hpBar::after {
+    content: ""; position: absolute; inset: 0;
+    background: repeating-linear-gradient(90deg, transparent 0 4.1px, rgba(0,0,0,.45) 4.1px 5.6px);
+  }
+  #hudBtns { position: absolute; right: 62px; top: 30px; display: flex; gap: 8px; z-index: 60; }
+  .iconBtn {
+    width: 40px; height: 40px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(16,11,32,.72); color: #f2e7c9;
+    border: 3px solid rgba(242,231,201,.55);
+    clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px);
+    font-family: "Press Start 2P", monospace; font-size: 15px;
+  }
+  .iconBtn svg { width: 22px; height: 22px; }
+  .iconBtn:active { background: rgba(70,52,110,.85); }
+
+  #statusLine {
+    position: absolute; left: 0; right: 0; top: 76px; z-index: 5;
+    text-align: center; pointer-events: none;
+    font-size: 20px; letter-spacing: 2px; color: rgba(242,231,201,.82);
+    text-shadow: 2px 2px 0 rgba(0,0,0,.5);
+  }
+  #statusLine b { color: #ffd94d; font-weight: normal; }
+
+  /* ---- room ---- */
+  #room {
+    position: absolute; left: 40px; top: 104px; z-index: 4;
+    display: flex; gap: 8px;
+  }
+  .slot {
+    width: 94px; height: 142px; flex: none; position: relative;
+    border: 3px dashed rgba(242,231,201,.22);
+    background: rgba(0,0,0,.22);
+    clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+  }
+  .slot.leftover { border-color: rgba(255,217,77,.35); }
+  .card {
+    position: absolute; inset: 0;
+    background: linear-gradient(165deg, #fff8e2 0%, #f3e3ba 78%, #e8d29e 100%);
+    border: 3px solid #171126;
+    clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+    filter: drop-shadow(3px 4px 0 rgba(0,0,0,.45));
+    color: #221a3d; cursor: pointer; padding: 0; text-align: left;
+  }
+  .card.red { color: #c01f30; }
+  .card.monster { background: linear-gradient(165deg, #efe6ff 0%, #d9cdf2 78%, #bfa9dd 100%); }
+  .card.selected {
+    background: linear-gradient(165deg, #fff6c9 0%, #ffe98a 100%);
+    transform: translateY(-8px);
+    filter: drop-shadow(0 0 9px rgba(255,217,77,.95)) drop-shadow(3px 6px 0 rgba(0,0,0,.4));
+  }
+  .card.deal { animation: dealIn .3s steps(5) backwards; }
+  @keyframes dealIn {
+    from { transform: translate(-10px,-46px) rotate(-6deg); opacity: 0; }
+    to   { transform: translate(0,0) rotate(0); opacity: 1; }
+  }
+  .card .corner {
+    position: absolute; top: 4px; left: 6px; text-align: center; pointer-events: none;
+    font-family: "Press Start 2P", monospace; font-size: 14px; line-height: 1.1;
+  }
+  .card .corner .cs { display: block; font-family: "VT323", monospace; font-size: 19px; line-height: .85; }
+  .card .corner.br { top: auto; left: auto; bottom: 4px; right: 6px; transform: rotate(180deg); }
+  .card .sprite {
+    position: absolute; left: 50%; top: 46%; transform: translate(-50%,-50%);
+    width: 62px; height: 62px; pointer-events: none;
+    filter: drop-shadow(2px 3px 0 rgba(23,17,38,.28));
+  }
+  .card .sprite svg { width: 100%; height: 100%; }
+  .card .kind {
+    position: absolute; left: 0; right: 0; bottom: 7px; text-align: center; pointer-events: none;
+    font-size: 16px; letter-spacing: 1px; white-space: nowrap; color: rgba(34,26,61,.72);
+  }
+  .card.red .kind { color: rgba(160,25,40,.75); }
+  .card .badge {
+    position: absolute; top: 5px; right: 5px; pointer-events: none;
+    font-size: 15px; line-height: 1; padding: 2px 5px 1px;
+    background: #171126; color: #ffd94d; letter-spacing: 1px;
+  }
+  .card .badge.noheal { background: #6d1220; color: #ffb3ab; }
+  .card.spent .sprite { opacity: .45; filter: grayscale(.8); }
+
+  /* ghost clone that flies off when a card resolves */
+  .ghost {
+    position: absolute; z-index: 30; pointer-events: none; margin: 0;
+    transition: transform .34s steps(7), opacity .34s steps(7);
+  }
+
+  /* ---- weapon + side buttons ---- */
+  #midRow { position: absolute; left: 44px; right: 44px; top: 260px; height: 106px; z-index: 4; }
+  #weaponZone { position: absolute; left: 0; top: 0; width: 252px; height: 106px; }
+  #weaponLabel {
+    font-size: 17px; letter-spacing: 3px; color: rgba(242,231,201,.65);
+    text-shadow: 2px 2px 0 rgba(0,0,0,.5);
+  }
+  #weaponCards { position: absolute; left: 0; top: 22px; width: 118px; height: 84px; }
+  .mini {
+    position: absolute; width: 56px; height: 84px;
+    background: linear-gradient(165deg, #fff8e2, #ecd9a8);
+    border: 3px solid #171126; color: #c01f30;
+    clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px);
+    filter: drop-shadow(3px 3px 0 rgba(0,0,0,.45));
+  }
+  .mini.monster { background: linear-gradient(165deg, #efe6ff, #c9b6e6); color: #221a3d; }
+  .mini .corner {
+    position: absolute; top: 3px; left: 4px; text-align: center;
+    font-family: "Press Start 2P", monospace; font-size: 11px; line-height: 1.1;
+  }
+  .mini .corner .cs { display: block; font-family: "VT323", monospace; font-size: 15px; line-height: .85; }
+  .mini .sprite { position: absolute; left: 50%; top: 58%; transform: translate(-50%,-50%); width: 38px; height: 38px; }
+  .mini .sprite svg { width: 100%; height: 100%; }
+  .mini.empty {
+    background: rgba(0,0,0,.25); border: 3px dashed rgba(242,231,201,.3);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 30px; color: rgba(242,231,201,.35);
+  }
+  #weaponText {
+    position: absolute; left: 126px; top: 26px; width: 126px;
+    font-size: 20px; line-height: 1.12; color: #f2e7c9;
+    text-shadow: 2px 2px 0 rgba(0,0,0,.5);
+  }
+  #weaponText .big { font-family: "Press Start 2P", monospace; font-size: 14px; color: #ffd94d; }
+  #weaponText .dim { color: rgba(242,231,201,.68); font-size: 19px; }
+  #sideBtns { position: absolute; right: 0; top: 0; width: 132px; display: flex; flex-direction: column; gap: 8px; }
+  .sideBtn {
+    height: 52px; padding: 2px 4px 0;
+    background: linear-gradient(180deg, #4a3673, #33235a);
+    border: 3px solid #171126; color: #f2e7c9;
+    clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+    font-family: "Press Start 2P", monospace; font-size: 12px; line-height: 1.25;
+    filter: drop-shadow(3px 3px 0 rgba(0,0,0,.45));
+  }
+  .sideBtn small { display: block; white-space: nowrap; font-family: "VT323", monospace; font-size: 16px; letter-spacing: 1px; color: rgba(242,231,201,.75); }
+  .sideBtn:active:not(:disabled) { transform: translateY(2px); }
+  .sideBtn:disabled { opacity: .34; cursor: default; filter: grayscale(.6) drop-shadow(3px 3px 0 rgba(0,0,0,.45)); }
+  #undoBtn { height: 46px; }
+
+  /* ---- bottom bar: hint or fight choices ---- */
+  #bottomBar { position: absolute; left: 44px; right: 44px; top: 378px; height: 58px; z-index: 5; }
+  #hint {
+    white-space: nowrap;
+    height: 100%; display: flex; align-items: center; justify-content: center; gap: 12px;
+    font-size: 23px; letter-spacing: 1px; color: rgba(242,231,201,.9); text-align: center;
+    text-shadow: 2px 2px 0 rgba(0,0,0,.55);
+  }
+  #pips { display: flex; gap: 5px; }
+  .pip { width: 13px; height: 13px; background: rgba(0,0,0,.5); border: 2px solid rgba(242,231,201,.55); }
+  .pip.on { background: #ffd94d; border-color: #ffd94d; }
+  #fightBar { height: 100%; display: none; gap: 8px; }
+  #fightBar.show { display: flex; }
+  .fightBtn {
+    flex: 1; height: 58px; padding: 3px 4px 0;
+    border: 3px solid #171126; color: #fff8e2;
+    clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+    font-family: "Press Start 2P", monospace; font-size: 12px; line-height: 1.3;
+    filter: drop-shadow(3px 3px 0 rgba(0,0,0,.45));
+  }
+  .fightBtn small { display: block; white-space: nowrap; font-family: "VT323", monospace; font-size: 19px; letter-spacing: 1px; }
+  .fightBtn:active { transform: translateY(2px); }
+  #fightWeapon { background: linear-gradient(180deg, #2e7d4f, #1d5c39); }
+  #fightBare { background: linear-gradient(180deg, #a02c3a, #741c29); }
+  #fightCancel {
+    flex: none; width: 46px; height: 58px; padding: 0;
+    background: rgba(16,11,32,.8); color: #f2e7c9; border: 3px solid rgba(242,231,201,.5);
+    clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+    font-size: 24px;
+  }
+
+  .floater {
+    position: absolute; z-index: 45; pointer-events: none;
+    font-family: "Press Start 2P", monospace; font-size: 17px;
+    text-shadow: 2px 2px 0 rgba(0,0,0,.65);
+    animation: floatUp .85s steps(8) forwards;
+  }
+  @keyframes floatUp {
+    0% { opacity: 0; transform: translate(-50%, 6px); }
+    18% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -42px); }
+  }
+
+  /* ---- overlays ---- */
+  .overlay {
+    position: absolute; inset: 0; z-index: 50; display: none;
+    background: radial-gradient(ellipse at 50% 40%, rgba(24,17,44,1), rgba(10,7,22,1) 78%);
+  }
+  .overlay.show { display: block; }
+  .ovInner { position: absolute; left: 40px; right: 40px; top: 70px; bottom: 34px; text-align: center; }
+  .gameTitle {
+    font-family: "Press Start 2P", monospace; font-size: 31px; letter-spacing: 1px; color: #ffd94d;
+    text-shadow: 3px 3px 0 #7a4a12, 6px 6px 0 rgba(0,0,0,.55); margin: 0;
+  }
+  .subtitle { font-size: 23px; letter-spacing: 3px; color: rgba(242,231,201,.85); margin-top: 8px; }
+  #titleCards { position: relative; height: 118px; margin-top: 12px; }
+  #titleCards .mini { width: 78px; height: 116px; top: 6px; }
+  #titleCards .mini .corner { font-size: 13px; }
+  #titleCards .mini .sprite { width: 52px; height: 52px; }
+  .bigBtn {
+    display: block; width: 248px; height: 58px; margin: 10px auto 0; padding-top: 3px;
+    background: linear-gradient(180deg, #c9932b, #9a6d16);
+    border: 3px solid #171126; color: #fff8e2;
+    clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
+    font-family: "Press Start 2P", monospace; font-size: 15px;
+    filter: drop-shadow(4px 4px 0 rgba(0,0,0,.5));
+    text-shadow: 2px 2px 0 rgba(0,0,0,.4);
+  }
+  .bigBtn:active { transform: translateY(2px); }
+  .bigBtn.ghostBtn { background: linear-gradient(180deg, #4a3673, #33235a); height: 50px; font-size: 12px; }
+  .credit { margin-top: 10px; font-size: 17px; color: rgba(242,231,201,.55); letter-spacing: 1px; }
+
+  #helpOverlay .ovInner { top: 66px; text-align: left; }
+  .helpTitle {
+    font-family: "Press Start 2P", monospace; font-size: 16px; color: #ffd94d; text-align: center;
+    text-shadow: 2px 2px 0 rgba(0,0,0,.6); margin: 0 0 12px;
+  }
+  .rule { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 7px; font-size: 19px; line-height: 1.1; }
+  .rule .ric { flex: none; width: 26px; height: 26px; margin-top: 1px; }
+  .rule .ric svg { width: 100%; height: 100%; }
+  .rule b { color: #ffd94d; font-weight: normal; }
+  .rule .red { color: #ff8a94; }
+  #helpBtns { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; }
+  #helpBtns .bigBtn { flex: 1; width: auto; margin: 0; height: 48px; font-size: 12px; }
+
+  #endTitle { font-size: 27px; }
+  #endTitle.dead { color: #ff5a5a; text-shadow: 3px 3px 0 #5c0f18, 6px 6px 0 rgba(0,0,0,.55); }
+  #endScore {
+    font-family: "Press Start 2P", monospace; font-size: 44px; color: #fff3d6; margin-top: 16px;
+    text-shadow: 3px 3px 0 rgba(0,0,0,.6);
+  }
+  #endScoreLabel { font-size: 20px; letter-spacing: 4px; color: rgba(242,231,201,.7); margin-top: 4px; }
+  #endLines { margin-top: 14px; font-size: 22px; line-height: 1.3; color: rgba(242,231,201,.92); }
+  #endLines .dim { color: rgba(242,231,201,.6); }
+  @media (prefers-reduced-motion: reduce) {
+    .card.deal, .floater, #frame.shake, #flash.go { animation: none; }
+    .ghost { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="frame">
+    <div id="bricks"></div>
+
+    <div id="hudHp">
+      <div id="hpRow"><span id="hpHeart"></span><span id="hpNum">20</span></div>
+      <div id="hpBar"><div id="hpFill" style="width:100%"></div></div>
+    </div>
+    <div id="hudBtns">
+      <button class="iconBtn" id="helpBtn" aria-label="How to play and menu">?</button>
+      <button class="iconBtn" id="muteBtn" aria-label="Mute sound"></button>
+    </div>
+
+    <div id="statusLine"></div>
+    <div id="room"></div>
+
+    <div id="midRow">
+      <div id="weaponZone">
+        <div id="weaponLabel">WEAPON</div>
+        <div id="weaponCards"></div>
+        <div id="weaponText"></div>
+      </div>
+      <div id="sideBtns">
+        <button class="sideBtn" id="avoidBtn">AVOID<small>bury room</small></button>
+        <button class="sideBtn" id="undoBtn">UNDO</button>
+      </div>
+    </div>
+
+    <div id="bottomBar">
+      <div id="hint"><span id="pips"></span><span id="hintText"></span></div>
+      <div id="fightBar">
+        <button id="fightCancel" aria-label="Cancel">✕</button>
+        <button class="fightBtn" id="fightWeapon"></button>
+        <button class="fightBtn" id="fightBare"></button>
+      </div>
+    </div>
+
+    <div id="flash"></div>
+
+    <div class="overlay show" id="titleOverlay">
+      <div class="ovInner">
+        <h1 class="gameTitle">SCOUNDREL</h1>
+        <div class="subtitle">A SOLO DUNGEON CRAWL</div>
+        <div id="titleCards"></div>
+        <button class="bigBtn" id="playBtn">ENTER DUNGEON</button>
+        <button class="bigBtn ghostBtn" id="howBtn">HOW TO PLAY</button>
+        <div class="credit">by Zach Gage &amp; Kurt Bieg, 2011</div>
+      </div>
+    </div>
+
+    <div class="overlay" id="helpOverlay">
+      <div class="ovInner">
+        <h2 class="helpTitle">HOW TO PLAY</h2>
+        <div id="rules"></div>
+        <div id="helpBtns">
+          <button class="bigBtn ghostBtn" id="newGameBtn">NEW GAME</button>
+          <button class="bigBtn" id="closeHelpBtn">BACK</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="endOverlay">
+      <div class="ovInner">
+        <h1 class="gameTitle" id="endTitle">YOU DIED</h1>
+        <div id="endScore">0</div>
+        <div id="endScoreLabel">SCORE</div>
+        <div id="endLines"></div>
+        <button class="bigBtn" id="againBtn">DELVE AGAIN</button>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+/* ================= pixel sprites ================= */
+var SPRITES = {
+  slime: { pal: { g:"#58c24a", d:"#2f7d28", b:"#17301a", w:"#eaffea" }, rows: [
+    "....gggg....",
+    "..gggggggg..",
+    ".gggggggggg.",
+    "ggwwggggwwgg",
+    "ggbbggggbbgg",
+    "gggggggggggg",
+    "gggbbbbbbggg",
+    "gggggggggggg",
+    ".gggggggggg.",
+    "..gg.gg.gg.."] },
+  skeleton: { pal: { w:"#efe8d2", d:"#b8ad8c", b:"#241d33" }, rows: [
+    "..wwwwwwww..",
+    ".wwwwwwwwww.",
+    "wwbbwwwwbbww",
+    "wwbbwwwwbbww",
+    ".wwwwbbwwww.",
+    ".dwwwwwwwwd.",
+    "..wbwbwbwb..",
+    "..wwwwwwww..",
+    "...d.ww.d...",
+    "....wwww...."] },
+  brute: { pal: { p:"#8a5fc0", d:"#5d3d8c", b:"#1d1430", r:"#ff4757", t:"#f2e7c9" }, rows: [
+    "t..........t",
+    "tt.pppppp.tt",
+    ".pppppppppp.",
+    "ppbbppppbbpp",
+    "pprrpppprrpp",
+    "pppppppppppp",
+    "pppttttttppp",
+    ".ppbttttbpp.",
+    "..pppppppp..",
+    ".dd.pppp.dd."] },
+  demon: { pal: { r:"#d92b3a", d:"#8c1622", b:"#2b0a10", y:"#ffd94d", t:"#f2e7c9" }, rows: [
+    "t..........t",
+    "tt........tt",
+    ".tt.rrrr.tt.",
+    "..rrrrrrrr..",
+    ".ryyrrrryyr.",
+    ".rrrrrrrrrr.",
+    "drrtttttttrd",
+    "dd.rtbtbtr.dd",
+    ".d.rrrrrr.d.",
+    "...r.rr.r..."] },
+  sword: { pal: { s:"#cfd8e6", d:"#8fa3bd", g:"#e8b93b", h:"#7a4a22" }, rows: [
+    "..........ss",
+    ".........sss",
+    "........ssd.",
+    ".......ssd..",
+    "......ssd...",
+    ".....ssd....",
+    ".g..ssd.....",
+    "..ggg.......",
+    ".h.g........",
+    "hh..........",
+    "h..........."] },
+  potion: { pal: { c:"#b07a3f", g:"#bfe3ea", r:"#e0344a", d:"#a01c30", w:"#ffd9de" }, rows: [
+    ".....cc.....",
+    ".....cc.....",
+    "....gggg....",
+    "....g..g....",
+    "...gggggg...",
+    "..grrrrrrg..",
+    ".grrwrrrrrg.",
+    ".grrrrrrrrg.",
+    ".grrdrrrrrg.",
+    "..grrrrrrg..",
+    "...gggggg..."] },
+  heart: { pal: { r:"#e0344a", d:"#a01c30", w:"#ffd9de" }, rows: [
+    ".rr....rr.",
+    "rwrr..rrrr",
+    "rrrrrrrrrr",
+    "rrrrrrrrrr",
+    ".rrrrrrrr.",
+    "..rrrrrr..",
+    "...rrrr...",
+    "....rr...."] },
+  fist: { pal: { s:"#e8b07d", d:"#b97e4a", b:"#5c3a1a" }, rows: [
+    ".ss.ss.ss...",
+    "ssssssssss..",
+    "sbsbsbsbss..",
+    "ssssssssss..",
+    ".ssssssss...",
+    ".sdddddds...",
+    "..ssssss...."] }
+};
+function spriteSVG(name) {
+  var sp = SPRITES[name], h = sp.rows.length, w = sp.rows[0].length, out = "";
+  for (var y = 0; y < h; y++) {
+    var row = sp.rows[y], x = 0;
+    while (x < w) {
+      var ch = row[x];
+      if (ch === "." || !sp.pal[ch]) { x++; continue; }
+      var x2 = x;
+      while (x2 < w && row[x2] === ch) x2++;
+      out += '<rect x="' + x + '" y="' + y + '" width="' + (x2 - x) + '" height="1" fill="' + sp.pal[ch] + '"/>';
+      x = x2;
+    }
+  }
+  return '<svg viewBox="0 0 ' + w + ' ' + h + '" shape-rendering="crispEdges" aria-hidden="true">' + out + "</svg>";
+}
+function monsterSprite(value) {
+  if (value <= 5) return "slime";
+  if (value <= 9) return "skeleton";
+  if (value <= 13) return "brute";
+  return "demon";
+}
+
+/* ================= audio ================= */
+var audioCtx = null, masterGain = null, muted = false;
+function ensureAudio() {
+  if (audioCtx) { if (audioCtx.state === "suspended") audioCtx.resume(); return; }
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.45;
+    masterGain.connect(audioCtx.destination);
+  } catch (e) { audioCtx = null; }
+}
+function tone(freq, dur, type, vol, slideTo, delay) {
+  if (!audioCtx || muted) return;
+  var t = audioCtx.currentTime + (delay || 0);
+  var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type || "square";
+  o.frequency.setValueAtTime(freq, t);
+  if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t + dur);
+  g.gain.setValueAtTime(vol || 0.16, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(masterGain);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+function noiseBurst(dur, vol, filterFreq, delay) {
+  if (!audioCtx || muted) return;
+  var t = audioCtx.currentTime + (delay || 0);
+  var len = Math.max(1, Math.floor(audioCtx.sampleRate * dur));
+  var buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  var data = buf.getChannelData(0);
+  for (var i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  var src = audioCtx.createBufferSource(); src.buffer = buf;
+  var f = audioCtx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = filterFreq || 1800; f.Q.value = 0.8;
+  var g = audioCtx.createGain(); g.gain.value = vol || 0.2;
+  src.connect(f); f.connect(g); g.connect(masterGain);
+  src.start(t);
+}
+var SFX = {
+  flip:   function () { noiseBurst(0.09, 0.12, 2600); },
+  deal:   function () { noiseBurst(0.08, 0.10, 2200); tone(520, 0.06, "triangle", 0.06, 760); },
+  equip:  function () { tone(880, 0.16, "square", 0.10, 1320); noiseBurst(0.14, 0.10, 3400, 0.02); tone(1760, 0.22, "triangle", 0.08, null, 0.05); },
+  potion: function () { tone(420, 0.14, "sine", 0.20, 240); tone(560, 0.14, "sine", 0.18, 320, 0.13); tone(760, 0.2, "sine", 0.16, 980, 0.26); },
+  wasted: function () { tone(300, 0.18, "sine", 0.14, 180); },
+  slash:  function () { noiseBurst(0.16, 0.24, 3200); tone(1400, 0.13, "sawtooth", 0.05, 300); },
+  punch:  function () { noiseBurst(0.13, 0.26, 500); tone(120, 0.16, "sine", 0.30, 55); },
+  hurt:   function () { tone(220, 0.22, "sawtooth", 0.13, 110); },
+  avoid:  function () { noiseBurst(0.28, 0.13, 900); tone(340, 0.24, "triangle", 0.08, 190); },
+  undo:   function () { tone(660, 0.09, "triangle", 0.10, 440); },
+  select: function () { tone(740, 0.05, "square", 0.06); },
+  denied: function () { tone(160, 0.14, "square", 0.10, 120); },
+  death:  function () { [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0.34, "triangle", 0.18, null, i * 0.24); }); noiseBurst(0.7, 0.10, 300, 0.1); },
+  win:    function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.26, "square", 0.10, null, i * 0.15); }); tone(1319, 0.5, "triangle", 0.14, null, 0.62); }
+};
+function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+
+/* ================= game state ================= */
+var SUITS = { S: "♠", C: "♣", D: "♦", H: "♥" };
+var state = null;
+var sessionBest = null;
+var selectedIdx = -1;
+var inputLock = false;
+var dealSlots = [];   /* room indices that animate in on next render */
+
+function mulberry32(seed) {
+  var a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    var t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function buildDeck() {
+  var deck = [], ranks = ["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
+  ["S","C"].forEach(function (suit) {
+    ranks.forEach(function (rank, i) { deck.push({ suit: suit, rank: rank, value: i + 2 }); });
+  });
+  ["D","H"].forEach(function (suit) {
+    for (var v = 2; v <= 10; v++) deck.push({ suit: suit, rank: String(v), value: v });
+  });
+  return deck;
+}
+function kindOf(card) {
+  if (card.suit === "D") return "weapon";
+  if (card.suit === "H") return "potion";
+  return "monster";
+}
+function newGame(seed) {
+  var rng = (typeof seed === "number") ? mulberry32(seed) : Math.random;
+  var deck = buildDeck();
+  for (var i = deck.length - 1; i > 0; i--) {
+    var j = Math.floor(rng() * (i + 1));
+    var tmp = deck[i]; deck[i] = deck[j]; deck[j] = tmp;
+  }
+  state = {
+    phase: "playing",
+    deck: deck,
+    room: [null, null, null, null],
+    weapon: null,            /* {card, lastKill, stack:[cards]} */
+    hp: 20,
+    potionUsed: false,
+    resolved: 0,
+    avoidedLast: false,
+    roomNumber: 1,
+    lastWasPotion: false,
+    lastPotionValue: 0,
+    score: null,
+    stats: { slain: 0, barehanded: 0, potions: 0, avoided: 0, weapons: 0 },
+    undoStack: []
+  };
+  selectedIdx = -1;
+  inputLock = false;
+  dealSlots = drawIntoRoom();
+  render();
+}
+function drawIntoRoom() {
+  var drawn = [];
+  for (var i = 0; i < 4 && state.deck.length > 0; i++) {
+    if (!state.room[i]) { state.room[i] = state.deck.shift(); drawn.push(i); }
+  }
+  return drawn;
+}
+function roomCards() { return state.room.filter(Boolean); }
+function isFinalRoom() { return state.deck.length === 0; }
+function resolveTarget() { return isFinalRoom() ? roomCards().length + state.resolved : 3; }
+function weaponCanFight(monster) {
+  return !!state.weapon && (state.weapon.lastKill === null || monster.value < state.weapon.lastKill);
+}
+function canAvoid() {
+  return state.phase === "playing" && state.resolved === 0 && !state.avoidedLast &&
+         state.deck.length > 0 && roomCards().length === 4;
+}
+function snapshot() {
+  return JSON.stringify({
+    deck: state.deck, room: state.room, weapon: state.weapon, hp: state.hp,
+    potionUsed: state.potionUsed, resolved: state.resolved,
+    avoidedLast: state.avoidedLast, roomNumber: state.roomNumber,
+    lastWasPotion: state.lastWasPotion, lastPotionValue: state.lastPotionValue,
+    stats: state.stats
+  });
+}
+function restore(snap) {
+  var s = JSON.parse(snap);
+  Object.keys(s).forEach(function (k) { state[k] = s[k]; });
+  state.phase = "playing"; state.score = null;
+}
+
+/* ================= actions ================= */
+function tapCard(idx) {
+  if (!state || state.phase !== "playing" || inputLock) return;
+  ensureAudio();
+  var card = state.room[idx];
+  if (!card) return;
+  var kind = kindOf(card);
+  if (kind === "monster") {
+    if (selectedIdx === idx) { selectedIdx = -1; SFX.select(); render(); return; }
+    selectedIdx = idx; SFX.select(); buzz(8); render(); return;
+  }
+  selectedIdx = -1;
+  resolveCard(idx, kind);
+}
+function fight(mode) { /* mode: "weapon" | "bare" */
+  if (selectedIdx < 0 || inputLock) return;
+  ensureAudio();
+  var idx = selectedIdx, card = state.room[idx];
+  if (!card || kindOf(card) !== "monster") return;
+  if (mode === "weapon" && !weaponCanFight(card)) { SFX.denied(); return; }
+  selectedIdx = -1;
+  resolveCard(idx, mode);
+}
+function resolveCard(idx, mode) {
+  var card = state.room[idx];
+  var kind = kindOf(card);
+  state.undoStack.push(snapshot());
+  if (state.undoStack.length > 12) state.undoStack.shift();
+
+  var dmg = 0, healed = 0, wasted = false;
+  if (kind === "weapon") {
+    state.weapon = { card: card, lastKill: null, stack: [] };
+    state.stats.weapons++;
+    SFX.equip(); buzz(12);
+  } else if (kind === "potion") {
+    if (!state.potionUsed) {
+      healed = Math.min(card.value, 20 - state.hp);
+      state.hp += healed;
+      state.potionUsed = true;
+      state.stats.potions++;
+      SFX.potion(); buzz(12);
+    } else {
+      wasted = true;
+      SFX.wasted();
+    }
+  } else { /* monster */
+    if (mode === "weapon") {
+      dmg = Math.max(0, card.value - state.weapon.card.value);
+      state.weapon.lastKill = card.value;
+      state.weapon.stack.push(card);
+      SFX.slash();
+    } else {
+      dmg = card.value;
+      state.stats.barehanded++;
+      SFX.punch();
+    }
+    state.hp -= dmg;
+    state.stats.slain++;
+    if (dmg > 0) { SFX.hurt(); buzz(dmg >= 8 ? 30 : 16); } else buzz(10);
+  }
+  state.lastWasPotion = (kind === "potion");
+  state.lastPotionValue = (kind === "potion") ? card.value : 0;
+  state.room[idx] = null;
+  state.resolved++;
+
+  flyGhost(idx, card, mode);
+  feedback(idx, dmg, healed, wasted, kind);
+  render();
+
+  if (state.hp <= 0) { endGame(false); return; }
+  if (isFinalRoom() && roomCards().length === 0) { endGame(true); return; }
+  if (!isFinalRoom() && state.resolved >= 3) {
+    inputLock = true;
+    setTimeout(function () {
+      state.resolved = 0;
+      state.potionUsed = false;
+      state.avoidedLast = false;
+      state.roomNumber++;
+      state.undoStack = [];
+      dealSlots = drawIntoRoom();
+      inputLock = false;
+      SFX.deal();
+      render();
+    }, 420);
+  }
+}
+function avoidRoom() {
+  if (!canAvoid() || inputLock) { if (state && state.phase === "playing") SFX.denied(); return; }
+  ensureAudio();
+  selectedIdx = -1;
+  state.room.forEach(function (c) { if (c) state.deck.push(c); });
+  state.room = [null, null, null, null];
+  state.avoidedLast = true;
+  state.potionUsed = false;
+  state.resolved = 0;
+  state.roomNumber++;
+  state.stats.avoided++;
+  state.undoStack = [];
+  dealSlots = drawIntoRoom();
+  SFX.avoid(); buzz(12);
+  render();
+}
+function undo() {
+  if (!state || state.phase !== "playing" || inputLock || state.undoStack.length === 0) return;
+  ensureAudio();
+  restore(state.undoStack.pop());
+  selectedIdx = -1;
+  dealSlots = [];
+  SFX.undo(); buzz(8);
+  render();
+}
+function endGame(won) {
+  state.phase = won ? "won" : "dead";
+  var lines = [];
+  if (won) {
+    var bonus = (state.hp === 20 && state.lastWasPotion) ? state.lastPotionValue : 0;
+    state.score = state.hp + bonus;
+    lines.push("You cleared all 44 cards.");
+    lines.push("Health remaining: <b>" + state.hp + "</b>" +
+      (bonus ? " &nbsp;+&nbsp; final potion bonus <b>" + bonus + "</b>" : ""));
+    SFX.win(); buzz([20, 40, 20]);
+  } else {
+    var remaining = state.deck.concat(roomCards())
+      .filter(function (c) { return kindOf(c) === "monster"; });
+    var penalty = remaining.reduce(function (sum, c) { return sum + c.value; }, 0);
+    state.score = state.hp - penalty;
+    lines.push("Health: <b>" + state.hp + "</b> &nbsp;−&nbsp; " +
+      remaining.length + " monsters left in the dungeon (<b>" + penalty + "</b>)");
+    SFX.death(); buzz(30);
+  }
+  lines.push('<span class="dim">' + state.stats.slain + " monsters slain · " +
+    state.stats.potions + " potions · " + state.stats.avoided + " rooms avoided</span>");
+  if (sessionBest === null || state.score > sessionBest) sessionBest = state.score;
+  lines.push('<span class="dim">Best this session: ' + sessionBest + "</span>");
+
+  inputLock = true;
+  setTimeout(function () {
+    inputLock = false;
+    document.getElementById("endTitle").textContent = won ? "DUNGEON CLEARED!" : "YOU DIED";
+    document.getElementById("endTitle").className = "gameTitle" + (won ? "" : " dead");
+    document.getElementById("endScore").textContent = state.score;
+    document.getElementById("endLines").innerHTML = lines.join("<br>");
+    document.getElementById("endOverlay").classList.add("show");
+  }, 750);
+}
+
+/* ================= rendering ================= */
+var frameEl = document.getElementById("frame");
+function cardHTML(card, opts) {
+  opts = opts || {};
+  var kind = kindOf(card);
+  var red = (card.suit === "D" || card.suit === "H");
+  var sprite = kind === "monster" ? monsterSprite(card.value) : (kind === "weapon" ? "sword" : "potion");
+  var label = kind === "monster" ? "MONSTER" : (kind === "weapon" ? "WEAPON" : "POTION");
+  var badge = "";
+  if (kind === "potion" && state && state.potionUsed && opts.inRoom)
+    badge = '<span class="badge noheal">NO HEAL</span>';
+  var spent = (kind === "potion" && state && state.potionUsed && opts.inRoom) ? " spent" : "";
+  return '<span class="corner">' + card.rank + '<span class="cs">' + SUITS[card.suit] + "</span></span>" +
+    badge +
+    '<span class="sprite">' + spriteSVG(sprite) + "</span>" +
+    '<span class="kind">' + label + "</span>";
+}
+function cardClass(card) {
+  var kind = kindOf(card);
+  return "card" + (kind === "monster" ? " monster" : " red");
+}
+function miniHTML(card) {
+  var kind = kindOf(card);
+  var sprite = kind === "monster" ? monsterSprite(card.value) : (kind === "weapon" ? "sword" : "potion");
+  return '<div class="mini' + (kind === "monster" ? " monster" : "") + '">' +
+    '<span class="corner">' + card.rank + '<span class="cs">' + SUITS[card.suit] + "</span></span>" +
+    '<span class="sprite">' + spriteSVG(sprite) + "</span></div>";
+}
+function render() {
+  if (!state) return;
+  /* HUD */
+  var hpShown = Math.max(0, state.hp);
+  var hpNum = document.getElementById("hpNum");
+  hpNum.textContent = state.hp;
+  hpNum.className = state.hp <= 6 ? "low" : "";
+  document.getElementById("hpFill").style.width = (hpShown / 20 * 100) + "%";
+  document.getElementById("statusLine").innerHTML =
+    "DUNGEON <b>" + state.deck.length + "</b> &nbsp;·&nbsp; ROOM <b>" + state.roomNumber + "</b>";
+
+  /* room */
+  var roomEl = document.getElementById("room");
+  roomEl.innerHTML = "";
+  state.room.forEach(function (card, idx) {
+    var slot = document.createElement("div");
+    slot.className = "slot" + (state.resolved > 0 && card ? " leftover" : "");
+    if (card) {
+      var btn = document.createElement("button");
+      btn.className = cardClass(card) + (selectedIdx === idx ? " selected" : "") +
+        (dealSlots.indexOf(idx) >= 0 ? " deal" : "");
+      if (dealSlots.indexOf(idx) >= 0) btn.style.animationDelay = (dealSlots.indexOf(idx) * 0.09) + "s";
+      btn.innerHTML = cardHTML(card, { inRoom: true });
+      if (kindOf(card) === "potion" && state.potionUsed) btn.classList.add("spent");
+      btn.setAttribute("aria-label", card.rank + " of " +
+        { S: "spades", C: "clubs", D: "diamonds", H: "hearts" }[card.suit] + ", " + kindOf(card));
+      btn.addEventListener("click", function () { tapCard(idx); });
+      slot.appendChild(btn);
+    }
+    roomEl.appendChild(slot);
+  });
+  dealSlots = [];
+
+  /* weapon zone */
+  var wc = document.getElementById("weaponCards");
+  var wt = document.getElementById("weaponText");
+  if (state.weapon) {
+    var w = state.weapon;
+    var html = miniHTML(w.card);
+    if (w.stack.length) {
+      var last = w.stack[w.stack.length - 1];
+      html += '<div style="position:absolute;left:40px;top:0">' + miniHTML(last) + "</div>";
+    }
+    wc.innerHTML = html;
+    var nextLine = w.lastKill === null
+      ? '<span class="dim">fresh — fights<br>any monster</span>'
+      : '<span class="dim">next kill </span><b style="color:#ffd94d">&lt; ' + w.lastKill + "</b>" +
+        (w.stack.length > 1 ? '<br><span class="dim">' + w.stack.length + " slain</span>" : "");
+    wt.innerHTML = '<span class="big">' + w.card.rank + "♦</span><br>" + nextLine;
+  } else {
+    wc.innerHTML = '<div class="mini empty"><span class="sprite">' + spriteSVG("fist") + "</span></div>";
+    wt.innerHTML = '<span class="big" style="color:#f2e7c9">BARE<br>HANDS</span><br>' +
+      '<span class="dim">no ♦ yet</span>';
+  }
+
+  /* side buttons */
+  var avoidBtn = document.getElementById("avoidBtn");
+  avoidBtn.disabled = !canAvoid();
+  avoidBtn.innerHTML = state.avoidedLast && state.resolved === 0
+    ? "AVOID<small>not twice</small>"
+    : "AVOID<small>bury room</small>";
+  document.getElementById("undoBtn").disabled = state.undoStack.length === 0 || state.phase !== "playing";
+
+  /* bottom bar */
+  var fightBar = document.getElementById("fightBar");
+  var hint = document.getElementById("hint");
+  var sel = selectedIdx >= 0 ? state.room[selectedIdx] : null;
+  if (sel && kindOf(sel) === "monster") {
+    hint.style.display = "none";
+    fightBar.classList.add("show");
+    var fw = document.getElementById("fightWeapon");
+    var fb = document.getElementById("fightBare");
+    if (state.weapon && weaponCanFight(sel)) {
+      var wdmg = Math.max(0, sel.value - state.weapon.card.value);
+      fw.style.display = "";
+      fw.innerHTML = "WEAPON " + state.weapon.card.rank + "♦<small>−" + wdmg + " HP</small>";
+    } else {
+      fw.style.display = "none";
+    }
+    fb.innerHTML = "BARE HANDS<small>−" + sel.value + " HP" +
+      (state.weapon && !weaponCanFight(sel)
+        ? " · weapon can't" : "") + "</small>";
+  } else {
+    fightBar.classList.remove("show");
+    hint.style.display = "flex";
+    var target = resolveTarget();
+    var pips = "";
+    for (var i = 0; i < target; i++)
+      pips += '<span class="pip' + (i < state.resolved ? " on" : "") + '"></span>';
+    document.getElementById("pips").innerHTML = pips;
+    document.getElementById("hintText").textContent =
+      state.phase !== "playing" ? "" :
+      isFinalRoom() ? "Final cards!" :
+      state.resolved === 0 ? "Resolve 3, leave 1" :
+      (3 - state.resolved) + " more, leave 1";
+  }
+}
+function flyGhost(idx, card, mode) {
+  var slot = document.getElementById("room").children[idx];
+  if (!slot) return;
+  var ghost = document.createElement("div");
+  ghost.className = cardClass(card) + " ghost";
+  ghost.innerHTML = cardHTML(card, {});
+  ghost.style.left = (40 + idx * 102) + "px";
+  ghost.style.top = "104px";
+  ghost.style.width = "94px";
+  ghost.style.height = "142px";
+  frameEl.appendChild(ghost);
+  var kind = kindOf(card);
+  var dx = 0, dy = 0;
+  if (kind === "weapon" || (kind === "monster" && mode === "weapon")) { dx = 60 - idx * 102; dy = 190; }
+  else if (kind === "potion") { dx = -30 - idx * 40; dy = -70; }
+  else { dx = 330 - idx * 102; dy = 60; }
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () {
+      ghost.style.transform = "translate(" + dx + "px," + dy + "px) scale(.55) rotate(" + (dx > 0 ? 7 : -7) + "deg)";
+      ghost.style.opacity = "0";
+    });
+  });
+  setTimeout(function () { ghost.remove(); }, 420);
+}
+function feedback(idx, dmg, healed, wasted, kind) {
+  var x = 40 + idx * 102 + 47, y = 118;
+  if (dmg > 0) {
+    floater(x, y, "−" + dmg + " HP", "#ff5a5a");
+    flash(false);
+    frameEl.classList.remove("shake"); void frameEl.offsetWidth; frameEl.classList.add("shake");
+  } else if (kind === "monster") {
+    floater(x, y, "BLOCKED!", "#8be08b");
+  }
+  if (healed > 0) { floater(x, y, "+" + healed + " HP", "#6fe08b"); flash(true); }
+  if (wasted) floater(x, y, "WASTED", "#ffb3ab");
+  if (kind === "potion" && !wasted && healed === 0) floater(x, y, "FULL HP", "#6fe08b");
+}
+function floater(x, y, text, color) {
+  var el = document.createElement("div");
+  el.className = "floater";
+  el.textContent = text;
+  el.style.left = x + "px";
+  el.style.top = y + "px";
+  el.style.color = color;
+  frameEl.appendChild(el);
+  setTimeout(function () { el.remove(); }, 900);
+}
+function flash(heal) {
+  var f = document.getElementById("flash");
+  f.className = heal ? "heal" : "";
+  void f.offsetWidth;
+  f.classList.add("go");
+}
+
+/* ================= chrome: title, help, mute, scaling ================= */
+var speakerOn = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"><path d="M4 9v6h4l6 5V4L8 9H4z" fill="currentColor" stroke="none"/><path d="M17 8.5a5 5 0 0 1 0 7"/><path d="M19.5 6a8.5 8.5 0 0 1 0 12"/></svg>';
+var speakerOff = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"><path d="M4 9v6h4l6 5V4L8 9H4z" fill="currentColor" stroke="none"/><path d="M17 9l6 6M23 9l-6 6"/></svg>';
+function renderMute() {
+  var btn = document.getElementById("muteBtn");
+  btn.innerHTML = muted ? speakerOff : speakerOn;
+  btn.setAttribute("aria-label", muted ? "Unmute sound" : "Mute sound");
+  btn.style.opacity = muted ? ".55" : "1";
+}
+function buildChrome() {
+  document.getElementById("hpHeart").innerHTML = spriteSVG("heart");
+  /* title fan: ace monster, weapon, potion */
+  var fan = [
+    { card: { suit: "S", rank: "A", value: 14 }, x: 96, rot: -9 },
+    { card: { suit: "D", rank: "7", value: 7 }, x: 196, rot: 0 },
+    { card: { suit: "H", rank: "9", value: 9 }, x: 296, rot: 9 }
+  ];
+  document.getElementById("titleCards").innerHTML = fan.map(function (f) {
+    return '<div style="position:absolute;left:' + f.x + 'px;top:6px;transform:rotate(' + f.rot + 'deg)">' +
+      miniHTML(f.card) + "</div>";
+  }).join("");
+  /* rules */
+  var rules = [
+    ["demon", "<b>♠ ♣ Monsters</b> — damage = rank (J11, Q12, K13, A14)."],
+    ["sword", "<b>♦ Weapons</b> absorb their value; kills must go <b>lower each time</b>. A new ♦ replaces the old."],
+    ["potion", "<b>♥ Potions</b> heal their value, max 20 HP. <b>One per room</b> heals."],
+    ["slime", "Each <b>room</b>: resolve <b>3</b> of 4, leave 1. <b>AVOID</b> buries the room — never twice in a row."],
+    ["heart", "Survive <b>44 cards</b>; score = HP left."]
+  ];
+  document.getElementById("rules").innerHTML = rules.map(function (r) {
+    return '<div class="rule"><span class="ric">' + spriteSVG(r[0]) + "</span><span>" + r[1] + "</span></div>";
+  }).join("");
+  renderMute();
+}
+function fitFrame() {
+  var s = Math.min(window.innerWidth, window.innerHeight) / 480;
+  frameEl.style.setProperty("--fit", s);
+  frameEl.style.transform = "scale(" + s + ")";
+}
+window.addEventListener("resize", fitFrame);
+
+function startRun() {
+  ensureAudio();
+  document.getElementById("titleOverlay").classList.remove("show");
+  document.getElementById("endOverlay").classList.remove("show");
+  document.getElementById("helpOverlay").classList.remove("show");
+  var seedParam = new URLSearchParams(location.search).get("seed");
+  newGame(seedParam !== null ? parseInt(seedParam, 10) : undefined);
+  SFX.deal();
+}
+document.getElementById("playBtn").addEventListener("click", startRun);
+document.getElementById("againBtn").addEventListener("click", startRun);
+document.getElementById("newGameBtn").addEventListener("click", startRun);
+document.getElementById("howBtn").addEventListener("click", function () {
+  ensureAudio(); SFX.select();
+  document.getElementById("helpOverlay").classList.add("show");
+});
+document.getElementById("helpBtn").addEventListener("click", function () {
+  ensureAudio(); SFX.select();
+  document.getElementById("helpOverlay").classList.add("show");
+});
+document.getElementById("closeHelpBtn").addEventListener("click", function () {
+  SFX.select();
+  document.getElementById("helpOverlay").classList.remove("show");
+});
+document.getElementById("muteBtn").addEventListener("click", function () {
+  ensureAudio();
+  muted = !muted;
+  renderMute();
+  if (!muted) SFX.select();
+});
+document.getElementById("avoidBtn").addEventListener("click", avoidRoom);
+document.getElementById("undoBtn").addEventListener("click", undo);
+document.getElementById("fightWeapon").addEventListener("click", function () { fight("weapon"); });
+document.getElementById("fightBare").addEventListener("click", function () { fight("bare"); });
+document.getElementById("fightCancel").addEventListener("click", function () {
+  selectedIdx = -1; SFX.select(); render();
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key >= "1" && e.key <= "4") tapCard(parseInt(e.key, 10) - 1);
+  else if (e.key === "a" || e.key === "A") avoidRoom();
+  else if (e.key === "u" || e.key === "U") undo();
+  else if (e.key === "m" || e.key === "M") document.getElementById("muteBtn").click();
+  else if (e.key === "Escape") { selectedIdx = -1; render(); }
+});
+document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+/* deal a face-down-feeling first room behind the title */
+buildChrome();
+fitFrame();
+newGame(2011);
+
+/* hooks for automated play-testing */
+window.ScoundrelGame = {
+  get state() { return state; },
+  newGame: newGame,
+  tapCard: tapCard,
+  fight: fight,
+  avoidRoom: avoidRoom,
+  undo: undo,
+  canAvoid: canAvoid,
+  weaponCanFight: weaponCanFight,
+  kindOf: kindOf
+};
+</script>
+</body>
+</html>
