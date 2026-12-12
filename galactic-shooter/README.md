@@ -12,8 +12,15 @@ Open `index.html` in a browser, or run it as a Muse space on the Charm. The game
 - Catch falling power-ups:
   - **R capsules** — faster shooting (RAPID)
   - **S capsules** — extra parallel shots, up to five
-- You have **3 lives**. Game over when they run out.
-- Double-tap to mute the retro synth sounds.
+  - **Heart capsules** — a rare extra life, dropped by shot aliens, up to five lives (or +500 points at max)
+- You start with **3 lives**. Game over when they run out.
+- Tap the speaker **MUTE** button at the top right to toggle the retro synth sounds. It's available on the title screen, during play, when paused, and on game over, and tapping it never starts or resumes the game. The M key works too.
+
+## Balance notes
+
+- Weapon capsules are deliberately scarce (about 6% per alien, guaranteed after 18 kills without one), so upgrades build gradually instead of maxing out early.
+- Hearts are more reachable when you're hurt: the drop chance rises as your lives fall, boss escorts drop them at double rate, one is guaranteed after 36 kills without one, and the Mothership usually drops a heart — always, if you finish it on two lives or fewer.
+- Death costs one upgrade level, not both, so boss fights don't spiral.
 
 ## Design notes
 

@@ -66,7 +66,7 @@
   <body>
     <main id="stage">
       <canvas id="game" width="480" height="480" tabindex="0"
-        aria-label="Galactic Shooter game. Drag to move the spaceship left and right. It fires constantly. Catch R power-ups for rapid fire and S power-ups for more parallel shots."></canvas>
+        aria-label="Galactic Shooter game. Drag to move the spaceship left and right. It fires constantly. Catch R power-ups for rapid fire, S power-ups for more parallel shots, and heart power-ups for an extra life. Tap the speaker button at the top right to mute or unmute the sound."></canvas>
     </main>
 
     <script>
@@ -243,6 +243,7 @@
         boom: function () { noiseBurst(0.22, 0.16); tone(160, 40, 0.22, "triangle", 0.12); },
         hit: function () { noiseBurst(0.4, 0.22); tone(320, 50, 0.45, "sawtooth", 0.14); },
         power: function () { tone(660, 0, 0.09, "square", 0.09); tone(880, 0, 0.09, "square", 0.09, 0.08); tone(1320, 0, 0.16, "square", 0.1, 0.16); },
+        life: function () { [784, 988, 1175, 1568].forEach(function (f, i) { tone(f, 0, 0.13, "square", 0.09, i * 0.09); }); },
         start: function () { tone(440, 0, 0.1, "square", 0.09); tone(660, 0, 0.1, "square", 0.09, 0.1); tone(880, 0, 0.18, "square", 0.1, 0.2); },
         clear: function () { [523, 659, 784, 1046].forEach(function (f, i) { tone(f, 0, 0.14, "square", 0.09, i * 0.11); }); },
         over: function () { [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0, 0.22, "triangle", 0.12, i * 0.2); }); }
@@ -254,6 +255,12 @@
       /* ---------- game state ---------- */
       var SHIP_Y = 398;
       var RAPID_MS = [270, 210, 160, 120, 90];
+      /* Drop tuning: weapon capsules are a slow build across many waves,
+         hearts are a steady safety net (likelier still when lives are low),
+         and each has a pity counter so a long dry spell always ends. */
+      var WEAPON_DROP_CHANCE = 0.06, WEAPON_PITY_KILLS = 18;
+      var LIFE_DROP_CHANCE = 0.035, LIFE_PITY_KILLS = 36, BOSS_LIFE_CHANCE = 0.6;
+      var EXTRA_SHIP_EVERY = 15000;
       var SHOT_OFFSETS = [[0], [-11, 11], [-15, 0, 15], [-19, -6, 6, 19], [-23, -11, 0, 11, 23]];
       var FORMATIONS = ["grid", "v", "diamond", "sine", "ring", "wings", "checker"];
       var FORMATION_NAMES = {
@@ -269,9 +276,10 @@
       var shipX = 240, shipTargetX = 240, invuln = 0, muzzle = 0;
       var aliens = [], bullets = [], ebullets = [], powerups = [], particles = [], popups = [];
       var formation = "grid", waveT = 0, banner = null, clearTimer = 0;
-      var fireTimer = 0, enemyTimer = 1, diveTimer = 7, spawnTimer = 0, killsSinceDrop = 0;
-      var shake = 0, time = 0, overAt = 0, nextExtraAt = 10000;
-      var dragging = false, dragOffset = 0, lastTapAt = 0;
+      var fireTimer = 0, enemyTimer = 1, diveTimer = 7, spawnTimer = 0;
+      var killsSinceDrop = 0, killsSinceLife = 0;
+      var shake = 0, time = 0, overAt = 0, nextExtraAt = EXTRA_SHIP_EVERY;
+      var dragging = false, dragOffset = 0;
       var keys = {};
 
       var stars = [];
@@ -436,7 +444,7 @@
         score = 0; lives = 3; rapidLv = 0; shotsLv = 0;
         shipX = 240; shipTargetX = 240; invuln = 0;
         bullets = []; ebullets = []; powerups = []; particles = []; popups = [];
-        killsSinceDrop = 0; nextExtraAt = 10000; paused = false;
+        killsSinceDrop = 0; killsSinceLife = 0; nextExtraAt = EXTRA_SHIP_EVERY; paused = false;
         state = "playing";
         spawnWave(1);
         sfx.start();
@@ -453,8 +461,27 @@
       }
 
       function dropPowerup(x, y, forceType) {
-        var type = forceType || (Math.random() < 0.5 ? "rapid" : "shots");
+        var type = forceType;
+        if (!type) {
+          /* never waste a now-scarcer weapon drop on a maxed-out track;
+             with both maxed it becomes a heart instead */
+          var lifeFalling = powerups.some(function (p) { return p.type === "life"; });
+          if (rapidLv >= 4 && shotsLv >= 4)
+            type = (lives < 5 && !lifeFalling) ? "life" : (Math.random() < 0.5 ? "rapid" : "shots");
+          else if (rapidLv >= 4) type = "shots";
+          else if (shotsLv >= 4) type = "rapid";
+          else type = Math.random() < 0.5 ? "rapid" : "shots";
+        }
+        if (type === "life") killsSinceLife = 0;
         powerups.push({ x: x, y: y, type: type, t: 0, vx: rand(-24, 24) });
+      }
+
+      function lifeDropChance() {
+        /* hearts come faster when the run is in danger, and boss escorts
+           carry them at double rate so a boss fight can turn around */
+        var chance = lives <= 1 ? 0.07 : (lives === 2 ? 0.05 : LIFE_DROP_CHANCE);
+        if (formation === "mothership") chance *= 2;
+        return chance;
       }
 
       function killAlien(a, idx) {
@@ -465,16 +492,26 @@
         sfx.boom();
         aliens.splice(idx, 1);
         killsSinceDrop++;
+        killsSinceLife++;
+        var lifeFalling = powerups.some(function (p) { return p.type === "life"; });
         if (a.kind === "mothership") {
-          dropPowerup(a.x - 34, a.y, "rapid");
-          dropPowerup(a.x + 34, a.y, "shots");
+          /* beating the boss restores you: one weapon capsule, and a heart
+             more often than not — guaranteed if you limped in on low lives */
+          var bossLife = !lifeFalling && (lives <= 2 || Math.random() < BOSS_LIFE_CHANCE);
+          /* heart first, so a maxed-out weapon drop can't become a second one */
+          if (bossLife) dropPowerup(a.x + 34, a.y, "life");
+          dropPowerup(a.x + (bossLife ? -34 : 0), a.y);
           killsSinceDrop = 0;
-        } else if (Math.random() < 0.13 || killsSinceDrop >= 11) {
+        } else if (!lifeFalling &&
+                   (Math.random() < lifeDropChance() || killsSinceLife >= LIFE_PITY_KILLS)) {
+          /* an extra life flies out of the wreckage */
+          dropPowerup(a.x, a.y, "life");
+        } else if (Math.random() < WEAPON_DROP_CHANCE || killsSinceDrop >= WEAPON_PITY_KILLS) {
           dropPowerup(a.x, a.y);
           killsSinceDrop = 0;
         }
         if (score >= nextExtraAt) {
-          nextExtraAt += 10000;
+          nextExtraAt += EXTRA_SHIP_EVERY;
           if (lives < 5) { lives++; addPopup(shipX, SHIP_Y - 46, "EXTRA SHIP!", "#39ff6a"); }
         }
         if (aliens.length === 0 && state === "playing") {
@@ -492,8 +529,10 @@
         explode(shipX, SHIP_Y, "#ff8a2a", 30);
         shake = reducedMotion ? 0 : 9;
         ebullets = [];
-        rapidLv = Math.max(0, rapidLv - 1);
-        shotsLv = Math.max(0, shotsLv - 1);
+        /* death costs one upgrade level (from the higher track), not both —
+           with scarcer drops, losing both spiralled boss fights */
+        if (shotsLv >= rapidLv && shotsLv > 0) shotsLv--;
+        else if (rapidLv > 0) rapidLv--;
         if (lives <= 0) { gameOver(); return; }
         invuln = 2.2;
         addPopup(shipX, SHIP_Y - 46, "SHIP LOST!", "#ff5252");
@@ -501,17 +540,22 @@
         buzz(24);
       }
 
+      var POWERUP_COLORS = { rapid: "#ff8a2a", shots: "#29d8ff", life: "#ff3860" };
+
       function catchPowerup(p) {
         score += 50;
         if (p.type === "rapid") {
           if (rapidLv < 4) { rapidLv++; addPopup(shipX, SHIP_Y - 46, "RAPID FIRE!", "#ff8a2a"); }
           else addPopup(shipX, SHIP_Y - 46, "MAX RAPID +500", "#ff8a2a"), score += 500;
-        } else {
+        } else if (p.type === "shots") {
           if (shotsLv < 4) { shotsLv++; addPopup(shipX, SHIP_Y - 46, (shotsLv + 1) + "x SHOTS!", "#29d8ff"); }
           else addPopup(shipX, SHIP_Y - 46, "MAX SHOTS +500", "#29d8ff"), score += 500;
+        } else { /* life */
+          if (lives < 5) { lives++; addPopup(shipX, SHIP_Y - 46, "EXTRA LIFE!", "#ff5a8a"); }
+          else addPopup(shipX, SHIP_Y - 46, "MAX LIVES +500", "#ff5a8a"), score += 500;
         }
-        explode(p.x, p.y, p.type === "rapid" ? "#ff8a2a" : "#29d8ff", 14);
-        sfx.power();
+        explode(p.x, p.y, POWERUP_COLORS[p.type], 14);
+        if (p.type === "life") sfx.life(); else sfx.power();
         buzz(12);
       }
 
@@ -716,9 +760,17 @@
         ctx.fillText(str, x, y);
       }
 
+      var HEART = [
+        ".XX.XX.",
+        "XXXXXXX",
+        "XWXXXXX",
+        ".XXXXX.",
+        "..XXX..",
+        "...X..."
+      ];
+
       function drawPowerup(p) {
-        var rapid = p.type === "rapid";
-        var main = rapid ? "#ff8a2a" : "#29d8ff";
+        var main = POWERUP_COLORS[p.type];
         var pulse = 1 + Math.sin(p.t * 7) * 0.08;
         var s = 15 * pulse;
         ctx.save();
@@ -733,7 +785,10 @@
         ctx.fillRect(-s, -s, 5, 5); ctx.fillRect(s - 5, -s, 5, 5);
         ctx.fillRect(-s, s - 5, 5, 5); ctx.fillRect(s - 5, s - 5, 5, 5);
         ctx.restore();
-        text(rapid ? "R" : "S", p.x, p.y + 1, 15, main);
+        if (p.type === "life")
+          drawSprite(HEART, { X: "#ff3860", W: "#ffd3e0" }, p.x, p.y, 3);
+        else
+          text(p.type === "rapid" ? "R" : "S", p.x, p.y + 1, 15, main);
         /* sparkle trail */
         if (Math.floor(p.t * 10) % 2 === 0) {
           ctx.fillStyle = main;
@@ -772,7 +827,48 @@
         /* upgrade pips, bottom corners */
         drawPips(56, 426, "RAPID", rapidLv, "#ff8a2a", "left");
         drawPips(424, 426, "SHOTS", shotsLv, "#29d8ff", "right");
-        if (muted) text("MUTE", 424, 104, 8, "#5a6b9a", "right");
+      }
+
+      /* visible mute button, top-right under WAVE; shown in every state so
+         the game can be silenced before it even starts */
+      var MUTE_BTN = { x: 368, y: 95, w: 56, h: 46 };
+      function drawMuteButton() {
+        var b = MUTE_BTN, cx = b.x + b.w / 2, cy = b.y + 16;
+        ctx.fillStyle = "rgba(6,8,26,.85)";
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.strokeStyle = muted ? "#5a6b9a" : "#29d8ff";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3);
+        /* speaker */
+        ctx.fillStyle = muted ? "#5a6b9a" : "#e8f6ff";
+        ctx.beginPath();
+        ctx.moveTo(cx - 14, cy - 4);
+        ctx.lineTo(cx - 8, cy - 4);
+        ctx.lineTo(cx - 2, cy - 10);
+        ctx.lineTo(cx - 2, cy + 10);
+        ctx.lineTo(cx - 8, cy + 4);
+        ctx.lineTo(cx - 14, cy + 4);
+        ctx.closePath();
+        ctx.fill();
+        if (muted) {
+          ctx.strokeStyle = "#ff5252";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(cx - 16, cy + 12);
+          ctx.lineTo(cx + 16, cy - 12);
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = "#ffd23f";
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(cx - 1, cy, 7, -1.05, 1.05); ctx.stroke();
+          ctx.beginPath(); ctx.arc(cx - 1, cy, 12, -1.05, 1.05); ctx.stroke();
+        }
+        text(muted ? "MUTED" : "MUTE", cx, b.y + 36, 7, muted ? "#ff8a8a" : "#8fd8ff");
+      }
+      function hitMute(p) {
+        var b = MUTE_BTN, pad = 9; /* forgiving tap target on the Charm */
+        return p.x >= b.x - pad && p.x <= b.x + b.w + pad &&
+               p.y >= b.y - pad && p.y <= b.y + b.h + pad;
       }
       function drawPips(x, y, label, lv, color, align) {
         text(label, x, y, 8, "#8fd8ff", align);
@@ -792,14 +888,16 @@
         if (high > 0) text("HIGH " + high, 240, 76, 9, "#5a6b9a");
         text("GALACTIC", 240, 164, 34, "#29d8ff");
         text("SHOOTER", 240, 204, 34, "#ff4fd8");
-        text("DRAG ◀ ▶ TO MOVE", 240, 240, 11, "#ffffff");
-        text("YOUR CANNON NEVER STOPS", 240, 262, 9, "#8fd8ff");
-        drawPowerup({ x: 128, y: 294, type: "rapid", t: time });
-        text("= RAPID FIRE", 152, 295, 9, "#ff8a2a", "left");
-        drawPowerup({ x: 128, y: 330, type: "shots", t: time + 1 });
-        text("= MORE SHOTS", 152, 331, 9, "#29d8ff", "left");
+        text("DRAG ◀ ▶ TO MOVE", 240, 232, 11, "#ffffff");
+        text("YOUR CANNON NEVER STOPS", 240, 253, 9, "#8fd8ff");
+        drawPowerup({ x: 128, y: 279, type: "rapid", t: time });
+        text("= RAPID FIRE", 152, 280, 9, "#ff8a2a", "left");
+        drawPowerup({ x: 128, y: 311, type: "shots", t: time + 1 });
+        text("= MORE SHOTS", 152, 312, 9, "#29d8ff", "left");
+        drawPowerup({ x: 128, y: 343, type: "life", t: time + 2 });
+        text("= EXTRA LIFE", 152, 344, 9, "#ff5a8a", "left");
         if (Math.floor(time * 1.8) % 2 === 0)
-          text("TAP TO LAUNCH", 240, 366, 13, "#ffd23f");
+          text("TAP TO LAUNCH", 240, 374, 13, "#ffd23f");
       }
 
       function drawOver() {
@@ -909,6 +1007,8 @@
         }
         ctx.restore();
 
+        drawMuteButton();
+
         /* CRT scanlines + vignette */
         ctx.fillStyle = "rgba(0,0,0,.13)";
         for (var y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
@@ -936,6 +1036,7 @@
         muted = !muted;
         if (master) master.gain.value = muted ? 0 : 0.45;
         addPopup(240, 130, muted ? "SOUND OFF" : "SOUND ON", "#8fd8ff");
+        if (!muted) tone(880, 0, 0.09, "square", 0.08);
       }
 
       canvas.addEventListener("pointerdown", function (ev) {
@@ -943,15 +1044,13 @@
         canvas.focus();
         initAudio();
         var p = toLogical(ev);
-        var now = performance.now();
+        if (hitMute(p)) { toggleMute(); return; }
         if (state === "title") { startGame(); shipTargetX = clamp(p.x, 66, 414); return; }
         if (state === "over") {
           if (time - overAt > 0.8) { startGame(); shipTargetX = clamp(p.x, 66, 414); }
           return;
         }
         if (paused) { paused = false; return; }
-        if (now - lastTapAt < 320) toggleMute();
-        lastTapAt = now;
         dragging = true;
         dragOffset = shipTargetX - p.x;
         try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
@@ -1005,6 +1104,10 @@
         get rapidLv() { return rapidLv; },
         get shotsLv() { return shotsLv; },
         get shipX() { return shipX; },
+        get muted() { return muted; },
+        get powerups() { return powerups.map(function (p) { return p.type; }); },
+        get killsSinceDrop() { return killsSinceDrop; },
+        get killsSinceLife() { return killsSinceLife; },
         start: function () { initAudio(); startGame(); },
         dropPowerup: function (type) { dropPowerup(shipX, SHIP_Y - 90, type); },
         jumpToWave: function (n) { if (state !== "playing") startGame(); aliens = []; bullets = []; spawnWave(n); }
