@@ -1,0 +1,1114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light only" />
+    <link rel="icon" href="data:," />
+    <title>Bug Squish</title>
+    <script id="hatch-space-target">
+      (() => {
+        const params = new URLSearchParams(location.hash.slice(1));
+        const root = document.documentElement;
+        const target = params.get("hatch_target");
+        if (target === "tv" || target === "charm") root.dataset.hatchTarget = target;
+        const widget = params.get("hatch_view") === "widget";
+        root.dataset.hatchView = widget ? "widget" : "app";
+        if (widget) {
+          root.dataset.hatchWidget = params.get("hatch_widget") || "default";
+          root.dataset.hatchInstance = params.get("hatch_instance") || "";
+          const sizes = ["small", "medium", "large", "watch", "watch_round"];
+          root.dataset.hatchSize = sizes.includes(params.get("hatch_size")) ? params.get("hatch_size") : "small";
+          const style = document.createElement("style");
+          style.textContent = 'html[data-hatch-view="widget"], html[data-hatch-view="widget"] body { background: transparent; }';
+          document.head.prepend(style);
+        }
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { height: 100%; }
+      body {
+        background: #4a1610;
+        background-image:
+          repeating-linear-gradient(0deg, rgba(255,255,255,.045) 0 34px, transparent 34px 68px),
+          repeating-linear-gradient(90deg, rgba(255,255,255,.045) 0 34px, transparent 34px 68px);
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        overscroll-behavior: none;
+        font-family: "VT323", ui-monospace, monospace;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      #stage {
+        position: relative;
+        width: min(100vw, 100dvh);
+        height: min(100vw, 100dvh);
+        container-type: size;
+        touch-action: none;
+        overflow: hidden;
+        background: #fff6e3;
+        box-shadow: 0 0 60px rgba(0,0,0,.55);
+      }
+      html[data-hatch-target="charm"] #stage { width: 100vw; height: 100dvh; box-shadow: none; }
+      canvas#game {
+        position: absolute; inset: 0;
+        width: 100%; height: 100%;
+        display: block;
+        image-rendering: pixelated;
+      }
+
+      /* ---------- HUD ---------- */
+      .pill {
+        position: absolute;
+        top: 11cqw;
+        height: 13cqw;
+        display: flex; align-items: center; gap: 2cqw;
+        padding: 0 3.4cqw;
+        background: rgba(58, 20, 12, .82);
+        border: .8cqw solid #2c0f08;
+        border-radius: 3cqw;
+        color: #ffe9b8;
+        font-family: "Press Start 2P", monospace;
+        font-size: 3.6cqw;
+        letter-spacing: .02em;
+        z-index: 5;
+        pointer-events: none;
+        white-space: nowrap;
+      }
+      #scorePill {
+        left: 4cqw;
+        top: 19.5cqw;
+        height: 8.5cqw;
+        min-width: 9cqw;
+        padding: 0 2cqw;
+        justify-content: center;
+        border-width: .6cqw;
+        border-radius: 2.2cqw;
+        font-size: 3.4cqw;
+      }
+      #muteBtn {
+        right: 4cqw;
+        top: 18cqw;
+        width: 11cqw;
+        height: 11cqw;
+        padding: 0;
+        justify-content: center;
+        border-radius: 50%;
+        z-index: 12;
+        pointer-events: auto;
+        cursor: pointer;
+        color: #ffe9b8;
+      }
+      #muteBtn:active { transform: translateY(.6cqw); }
+      #muteBtn svg { width: 6cqw; height: 6cqw; flex: none; }
+      #muteBtn .slash { display: none; }
+      #muteBtn.muted { color: #c9a68a; }
+      #muteBtn.muted .waves { display: none; }
+      #muteBtn.muted .slash { display: block; }
+
+      /* HUD hides behind menu overlays; mute stays reachable above them. */
+      #stage:has(#titleOverlay:not([hidden])) #scorePill,
+      #stage:has(#overOverlay:not([hidden])) #scorePill { display: none; }
+
+      /* ---------- Overlays ---------- */
+      .overlay {
+        position: absolute; inset: 0;
+        z-index: 8;
+        display: flex; flex-direction: column;
+        align-items: center; justify-content: flex-start;
+        text-align: center;
+        padding: 14.5cqw 10cqw 6cqw;
+        background: rgba(46, 14, 8, .55);
+        cursor: pointer;
+      }
+      .overlay[hidden] { display: none; }
+      .title {
+        font-family: "Press Start 2P", monospace;
+        font-size: 8cqw;
+        line-height: 1.28;
+        color: #ffd94d;
+        text-shadow: 1cqw 1cqw 0 #8a2b12, 2cqw 2cqw 0 rgba(0,0,0,.35);
+        letter-spacing: .01em;
+      }
+      .title .red { color: #ff6b4a; }
+      .subtitle {
+        margin-top: 2.5cqw;
+        font-size: 5cqw;
+        white-space: nowrap;
+        line-height: 1.05;
+        color: #fff3d6;
+        text-shadow: .6cqw .6cqw 0 rgba(0,0,0,.55);
+        max-width: 76cqw;
+      }
+      .legend {
+        margin-top: 3cqw;
+        display: flex; flex-direction: column; gap: 1.8cqw;
+        align-items: flex-start;
+      }
+      .legend .row {
+        display: flex; align-items: center; gap: 3cqw;
+        font-size: 4.9cqw; color: #ffe9b8; white-space: nowrap;
+        text-shadow: .5cqw .5cqw 0 rgba(0,0,0,.55);
+      }
+      .legend canvas { width: 8cqw; height: 8cqw; image-rendering: pixelated; }
+      .big-btn {
+        margin-top: 4cqw;
+        min-height: 13.5cqw;
+        padding: 2.5cqw 6cqw;
+        font-family: "Press Start 2P", monospace;
+        font-size: 4.4cqw;
+        line-height: 1.35;
+        color: #3a1408;
+        background: #ffd94d;
+        border: 1cqw solid #2c0f08;
+        border-radius: 3.4cqw;
+        box-shadow: 0 1.6cqw 0 #8a2b12;
+        cursor: pointer;
+        animation: bob 1s steps(2) infinite;
+      }
+      .big-btn:active { transform: translateY(1.2cqw); box-shadow: 0 .4cqw 0 #8a2b12; }
+      @keyframes bob { 50% { transform: translateY(-.8cqw); } }
+      .hint {
+        margin-top: 4.5cqw;
+        font-size: 5cqw;
+        color: rgba(255,243,214,.85);
+        text-shadow: .5cqw .5cqw 0 rgba(0,0,0,.55);
+      }
+      .final-score {
+        margin-top: 2cqw;
+        font-family: "Press Start 2P", monospace;
+        font-size: 12cqw;
+        color: #fff3d6;
+        text-shadow: 1cqw 1cqw 0 #8a2b12;
+      }
+      .final-label {
+        font-family: "Press Start 2P", monospace;
+        font-size: 3.6cqw;
+        color: #ffcf4d;
+        letter-spacing: .08em;
+      }
+      .stats {
+        margin-top: 2.5cqw;
+        font-size: 5.6cqw;
+        color: #ffe9b8;
+        text-shadow: .5cqw .5cqw 0 rgba(0,0,0,.55);
+        line-height: 1.25;
+      }
+      #pausedOverlay { justify-content: center; padding-top: 20cqw; }
+      #pausedOverlay .title { font-size: 8cqw; }
+      #overOverlay { padding-top: 13cqw; }
+      #overOverlay .title { font-size: 7cqw; }
+      #overOverlay .final-score { font-size: 11cqw; }
+      @media (prefers-reduced-motion: reduce) {
+        .big-btn { animation: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <canvas id="game" width="960" height="960" aria-label="Bug Squish game. Tap bugs to squish them before they eat the cookie."></canvas>
+
+      <div class="pill" id="scorePill" aria-live="off" aria-label="0 bugs squished"><span id="scoreText">0</span></div>
+      <button class="pill" id="muteBtn" type="button" aria-pressed="false" aria-label="Mute sound">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/>
+          <path class="waves" d="M16 9c1.2 1.6 1.2 4.4 0 6M18.5 6.5c2.4 3.2 2.4 7.8 0 11" stroke="currentColor" stroke-width="2" stroke-linecap="square"/>
+          <path class="slash" d="M16 9l6 6M22 9l-6 6" stroke="#ff6b4a" stroke-width="2.4" stroke-linecap="square"/>
+        </svg>
+      </button>
+
+      <div class="overlay" id="titleOverlay">
+        <div class="title">BUG<br /><span class="red">SQUISH</span></div>
+        <p class="subtitle">Bugs want your cookie!<br />Tap them to squish them.</p>
+        <div class="legend">
+          <div class="row"><canvas id="legendBeetle" width="96" height="96"></canvas><span>Beetles: 2 squishes</span></div>
+          <div class="row"><canvas id="legendGolden" width="96" height="96"></canvas><span>Golden bug: +cookie</span></div>
+        </div>
+        <button class="big-btn" id="startBtn" type="button">START SQUISHING</button>
+      </div>
+
+      <div class="overlay" id="overOverlay" hidden>
+        <div class="title">COOKIE<br /><span class="red">GONE!</span></div>
+        <div class="final-label" style="margin-top:4cqw">BUGS SQUISHED</div>
+        <div class="final-score" id="finalScore">0</div>
+        <p class="stats" id="finalStats"></p>
+        <button class="big-btn" id="againBtn" type="button">PLAY AGAIN</button>
+      </div>
+
+      <div class="overlay" id="pausedOverlay" hidden>
+        <div class="title">PAUSED</div>
+        <p class="subtitle">The bugs are waiting…</p>
+        <button class="big-btn" id="resumeBtn" type="button">RESUME</button>
+      </div>
+    </div>
+
+    <script>
+      "use strict";
+      /* ================= Bug Squish =================
+         Pixel-art Charm game: bugs stream in from every side toward the
+         cookie in the center. Tap to squish. If they eat it all, you lose. */
+      var W = 480, H = 480, CX = 240, CY = 240;
+      var canvas = document.getElementById("game");
+      var ctx = canvas.getContext("2d");
+      ctx.scale(2, 2);
+      ctx.imageSmoothingEnabled = false;
+
+      var stage = document.getElementById("stage");
+      var scoreText = document.getElementById("scoreText");
+      var titleOverlay = document.getElementById("titleOverlay");
+      var overOverlay = document.getElementById("overOverlay");
+      var pausedOverlay = document.getElementById("pausedOverlay");
+      var muteBtn = document.getElementById("muteBtn");
+
+      function rand(a, b) { return a + Math.random() * (b - a); }
+      function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+      function dist(x1, y1, x2, y2) { var dx = x2 - x1, dy = y2 - y1; return Math.sqrt(dx * dx + dy * dy); }
+      function hash2(x, y) { var s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); }
+
+      /* ---------------- Audio (synth, no assets) ---------------- */
+      var audioCtx = null, masterGain = null, muted = false;
+      function ensureAudio() {
+        if (audioCtx) { if (audioCtx.state === "suspended") audioCtx.resume(); return; }
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = muted ? 0 : 0.45;
+        masterGain.connect(audioCtx.destination);
+      }
+      function tone(freqA, freqB, dur, type, vol, delay) {
+        if (!audioCtx || muted) return;
+        var t = audioCtx.currentTime + (delay || 0);
+        var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = type || "square";
+        o.frequency.setValueAtTime(freqA, t);
+        o.frequency.exponentialRampToValueAtTime(Math.max(20, freqB), t + dur);
+        g.gain.setValueAtTime(vol || 0.2, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g); g.connect(masterGain);
+        o.start(t); o.stop(t + dur + 0.02);
+      }
+      function noiseBurst(dur, vol, filterFreq, delay) {
+        if (!audioCtx || muted) return;
+        var t = audioCtx.currentTime + (delay || 0);
+        var len = Math.max(1, Math.floor(audioCtx.sampleRate * dur));
+        var buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+        var d = buf.getChannelData(0);
+        for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        var src = audioCtx.createBufferSource(); src.buffer = buf;
+        var f = audioCtx.createBiquadFilter(); f.type = "lowpass";
+        f.frequency.setValueAtTime(filterFreq || 900, t);
+        f.frequency.exponentialRampToValueAtTime(120, t + dur);
+        var g = audioCtx.createGain();
+        g.gain.setValueAtTime(vol || 0.35, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        src.connect(f); f.connect(g); g.connect(masterGain);
+        src.start(t);
+      }
+      var sfx = {
+        squish: function (combo) {
+          var p = 1 + Math.min(combo, 10) * 0.06;
+          noiseBurst(0.16, 0.5, 1100 * p);
+          tone(320 * p, 55, 0.18, "sine", 0.5);
+          tone(140 * p, 40, 0.12, "triangle", 0.3, 0.01);
+        },
+        crack: function () { noiseBurst(0.07, 0.35, 2600); tone(700, 300, 0.07, "square", 0.12); },
+        miss: function () { noiseBurst(0.08, 0.14, 500); tone(110, 60, 0.09, "sine", 0.16); },
+        nibble: function () { noiseBurst(0.03, 0.05, 3200); },
+        golden: function () {
+          tone(880, 880, 0.09, "square", 0.14);
+          tone(1174, 1174, 0.09, "square", 0.14, 0.08);
+          tone(1568, 1568, 0.16, "square", 0.16, 0.16);
+        },
+        start: function () {
+          tone(523, 523, 0.09, "square", 0.14);
+          tone(784, 784, 0.09, "square", 0.14, 0.09);
+          tone(1046, 1046, 0.18, "square", 0.16, 0.18);
+        },
+        over: function () {
+          tone(392, 392, 0.22, "triangle", 0.3);
+          tone(330, 330, 0.22, "triangle", 0.3, 0.22);
+          tone(262, 196, 0.5, "triangle", 0.32, 0.44);
+          noiseBurst(0.4, 0.2, 700, 0.05);
+        }
+      };
+
+      /* ---------------- Bug types ---------------- */
+      var TYPES = {
+        ant:    { size: 21, speed: [36, 48], hp: 1, dps: 1.4, goo: "#8f1d1d", unlock: 0 },
+        beetle: { size: 27, speed: [23, 29], hp: 2, dps: 3.0, goo: "#4d7c1e", unlock: 12 },
+        spider: { size: 28, speed: [38, 46], hp: 1, dps: 2.0, goo: "#2e5d33", unlock: 30 },
+        fly:    { size: 22, speed: [58, 74], hp: 1, dps: 1.1, goo: "#a11f1f", unlock: 50 },
+        roach:  { size: 26, speed: [50, 62], hp: 1, dps: 2.2, goo: "#6d4c12", unlock: 75 },
+        golden: { size: 21, speed: [52, 60], hp: 1, dps: 0.6, goo: "#e8b81e", unlock: 20 }
+      };
+      /* ---------------- Game state ---------------- */
+      var state = "title"; // title | playing | paused | over
+      var bugs = [], particles = [], splats = [], ripples = [], bites = [];
+      var ambient = [];
+      var score = 0, best = 0, cookieHp = 100, elapsed = 0;
+      var spawnTimer = 0, combo = 0, comboTimer = 0;
+      var shake = 0, overAt = 0, nibbleSfxTimer = 0;
+      var globalT = 0;
+
+      function cookieRadius() {
+        if (cookieHp <= 0) return 0;
+        return 86 * (0.5 + 0.5 * cookieHp / 100);
+      }
+      function speedMult() { return Math.min(1.95, 1 + elapsed / 72); }
+      function spawnInterval() { return Math.max(0.48, 1.5 - elapsed * 0.015); }
+
+      function pickType() {
+        var t = elapsed, r = Math.random();
+        if (t > TYPES.golden.unlock && r < 0.022) return "golden";
+        var pool = [["ant", 10]];
+        if (t > 12) pool.push(["beetle", 4.5]);
+        if (t > 30) pool.push(["spider", 4]);
+        if (t > 50) pool.push(["fly", 3.6]);
+        if (t > 75) pool.push(["roach", 3.4]);
+        var total = 0, i;
+        for (i = 0; i < pool.length; i++) total += pool[i][1];
+        r = Math.random() * total;
+        for (i = 0; i < pool.length; i++) { r -= pool[i][1]; if (r <= 0) return pool[i][0]; }
+        return "ant";
+      }
+
+      function spawnBug(forceType) {
+        var type = forceType || pickType();
+        var def = TYPES[type];
+        var side = Math.floor(Math.random() * 4);
+        var along = rand(36, 444), x, y;
+        if (side === 0) { x = along; y = -34; }
+        else if (side === 1) { x = along; y = H + 34; }
+        else if (side === 2) { x = -34; y = along; }
+        else { x = W + 34; y = along; }
+        var bug = {
+          type: type, x: x, y: y,
+          angle: Math.atan2(CY - y, CX - x),
+          speed: rand(def.speed[0], def.speed[1]),
+          size: def.size, hp: def.hp, maxHp: def.hp, dps: def.dps,
+          phase: rand(0, Math.PI * 2), legPhase: rand(0, 10),
+          state: "crawl", eatAngle: 0, bite: null, flash: 0,
+          wobbleAmp: type === "spider" ? 26 : type === "fly" ? 34 : 9,
+          wobbleFreq: type === "fly" ? 7 : type === "spider" ? 4.2 : 2.4,
+          crumbTimer: rand(0, 0.3), sparkleTimer: 0, dead: false
+        };
+        bugs.push(bug);
+        return bug;
+      }
+
+      function makeAmbient() {
+        ambient = [];
+        var kinds = ["ant", "beetle", "spider", "ant", "fly", "roach"];
+        for (var i = 0; i < kinds.length; i++) {
+          ambient.push({
+            type: kinds[i], orbitR: rand(158, 196),
+            orbitA: (i / kinds.length) * Math.PI * 2 + rand(0, 0.6),
+            orbitSpeed: rand(0.14, 0.24) * (i % 2 ? 1 : -1),
+            size: TYPES[kinds[i]].size, hp: 1, maxHp: 1,
+            phase: rand(0, 9), legPhase: rand(0, 9), flash: 0, state: "crawl",
+            x: 0, y: 0, angle: 0
+          });
+        }
+      }
+      makeAmbient();
+
+      function burst(x, y, colors, n, power, sizeMax) {
+        for (var i = 0; i < n; i++) {
+          var a = rand(0, Math.PI * 2), sp = rand(power * 0.25, power);
+          particles.push({
+            x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+            life: rand(0.3, 0.75), t: 0,
+            size: rand(3, sizeMax || 7),
+            color: colors[Math.floor(Math.random() * colors.length)]
+          });
+        }
+      }
+
+      /* ---------------- Flow ---------------- */
+      function startGame() {
+        ensureAudio();
+        bugs = []; particles = []; splats = []; ripples = []; bites = [];
+        score = 0; cookieHp = 100; elapsed = 0;
+        spawnTimer = 0.55; combo = 0; comboTimer = 0;
+        shake = 0;
+        state = "playing";
+        titleOverlay.hidden = true;
+        overOverlay.hidden = true;
+        pausedOverlay.hidden = true;
+        updateHud();
+        sfx.start();
+      }
+      function gameOver() {
+        state = "over";
+        overAt = globalT;
+        cookieHp = 0;
+        best = Math.max(best, score);
+        burst(CX, CY, ["#d99a4e", "#b97a33", "#4a2a16", "#f0c078"], 46, 190, 8);
+        shake = 7;
+        sfx.over();
+        updateHud();
+        var mins = Math.floor(elapsed / 60), secs = Math.floor(elapsed % 60);
+        document.getElementById("finalScore").textContent = String(score);
+        document.getElementById("finalStats").innerHTML =
+          "Survived " + mins + ":" + (secs < 10 ? "0" : "") + secs +
+          "<br />Best this session: " + best;
+        setTimeout(function () { if (state === "over") overOverlay.hidden = false; }, 950);
+      }
+      function pauseGame() {
+        if (state !== "playing") return;
+        state = "paused";
+        pausedOverlay.hidden = false;
+      }
+      function resumeGame() {
+        if (state !== "paused") return;
+        ensureAudio();
+        state = "playing";
+        pausedOverlay.hidden = true;
+      }
+
+      function updateHud() {
+        scoreText.textContent = String(score);
+        document.getElementById("scorePill").setAttribute("aria-label", score + " bugs squished");
+      }
+
+      /* ---------------- Squishing ---------------- */
+      function squishAt(x, y) {
+        if (state !== "playing") return;
+        ensureAudio();
+        ripples.push({ x: x, y: y, t: 0 });
+        var hits = [];
+        for (var i = 0; i < bugs.length; i++) {
+          var b = bugs[i];
+          if (!b.dead && dist(x, y, b.x, b.y) <= 42 + b.size * 0.35) hits.push(b);
+        }
+        hits.sort(function (a, b2) { return dist(x, y, a.x, a.y) - dist(x, y, b2.x, b2.y); });
+        if (!hits.length) {
+          combo = 0;
+          sfx.miss();
+          burst(x, y, ["rgba(120,70,40,.5)"], 5, 60, 4);
+          return;
+        }
+        var killed = 0;
+        for (var j = 0; j < hits.length; j++) {
+          var bug = hits[j];
+          bug.hp -= 1;
+          bug.flash = 0.14;
+          if (bug.hp > 0) {
+            // Beetle shell cracks; knock it back off the cookie.
+            sfx.crack();
+            burst(bug.x, bug.y, ["#cfd8ff", "#7d8fe0", "#3b2a6b"], 8, 120, 5);
+            var away = Math.atan2(bug.y - CY, bug.x - CX);
+            bug.x += Math.cos(away) * 30;
+            bug.y += Math.sin(away) * 30;
+            if (bug.state === "eat") { bug.state = "crawl"; bug.bite = null; }
+            shake = Math.max(shake, 2);
+            continue;
+          }
+          killBug(bug);
+          killed++;
+        }
+        if (killed > 0) {
+          combo += killed;
+          comboTimer = 1.4;
+          sfx.squish(combo);
+          shake = Math.max(shake, 2.5);
+          score += killed;
+          updateHud();
+        }
+      }
+
+      function killBug(bug) {
+        bug.dead = true;
+        var goo = TYPES[bug.type].goo;
+        splats.push({
+          x: bug.x, y: bug.y, angle: bug.angle, type: bug.type, size: bug.size,
+          goo: goo, t: 0, seed: Math.random() * 100,
+          drops: makeDrops(bug.size)
+        });
+        if (splats.length > 42) splats.shift();
+        burst(bug.x, bug.y, [goo, "#a11f1f", "#c22f1e", "#5d1010"], 16, 165, 7);
+        if (bug.type === "golden") {
+          cookieHp = Math.min(100, cookieHp + 6);
+          burst(bug.x, bug.y, ["#ffd94d", "#fff3a6", "#e8b81e"], 22, 150, 6);
+          sfx.golden();
+          updateHud();
+        }
+      }
+      function makeDrops(size) {
+        var drops = [];
+        for (var i = 0; i < 9; i++) {
+          var a = rand(0, Math.PI * 2), d = rand(size * 0.5, size * 1.5);
+          drops.push({ dx: Math.cos(a) * d, dy: Math.sin(a) * d, r: rand(2.5, 6) });
+        }
+        return drops;
+      }
+
+      /* ---------------- Update ---------------- */
+      function update(dt) {
+        globalT += dt;
+        if (shake > 0) shake = Math.max(0, shake - dt * 26);
+        updateFx(dt);
+
+        if (state === "title") {
+          for (var i = 0; i < ambient.length; i++) {
+            var a = ambient[i];
+            a.orbitA += a.orbitSpeed * dt;
+            a.x = CX + Math.cos(a.orbitA) * a.orbitR;
+            a.y = CY + Math.sin(a.orbitA) * a.orbitR;
+            a.angle = a.orbitA + (a.orbitSpeed > 0 ? Math.PI / 2 : -Math.PI / 2);
+            a.legPhase += dt * 9;
+          }
+          return;
+        }
+        if (state === "paused") return;
+
+        if (state === "playing") {
+          elapsed += dt;
+          if (comboTimer > 0) { comboTimer -= dt; if (comboTimer <= 0) combo = 0; }
+          spawnTimer -= dt;
+          if (spawnTimer <= 0) {
+            if (bugs.length < 16) spawnBug(elapsed < 1 ? "ant" : null);
+            spawnTimer = spawnInterval() * rand(0.75, 1.25);
+          }
+        }
+
+        var eatingCount = 0;
+        for (var k = bugs.length - 1; k >= 0; k--) {
+          var b = bugs[k];
+          if (b.dead) { bugs.splice(k, 1); continue; }
+          if (b.flash > 0) b.flash -= dt;
+          b.legPhase += dt * (b.state === "eat" ? 5 : 11);
+          var dCenter = dist(b.x, b.y, CX, CY);
+          var rim = cookieRadius() + b.size * 0.5;
+
+          if (state === "playing" && b.state === "crawl" && dCenter <= rim && cookieHp > 0) {
+            b.state = "eat";
+            b.eatAngle = Math.atan2(b.y - CY, b.x - CX);
+            b.bite = null;
+            for (var m = 0; m < bites.length; m++) {
+              var da = Math.abs(((bites[m].angle - b.eatAngle + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+              if (da < 0.38) { b.bite = bites[m]; break; }
+            }
+            if (!b.bite) { b.bite = { angle: b.eatAngle, r: 7 }; bites.push(b.bite); }
+          }
+
+          if (b.state === "eat" && state === "playing") {
+            eatingCount++;
+            var bob = Math.sin(globalT * 13 + b.phase) * 3.5;
+            var rr = cookieRadius() + b.size * 0.42 + bob;
+            b.x = CX + Math.cos(b.eatAngle) * rr;
+            b.y = CY + Math.sin(b.eatAngle) * rr;
+            b.angle = b.eatAngle + Math.PI;
+            cookieHp -= b.dps * dt;
+            if (b.bite) b.bite.r = Math.min(36, b.bite.r + b.dps * dt * 1.7);
+            b.crumbTimer -= dt;
+            if (b.crumbTimer <= 0) {
+              b.crumbTimer = rand(0.12, 0.3);
+              var hx = CX + Math.cos(b.eatAngle) * cookieRadius();
+              var hy = CY + Math.sin(b.eatAngle) * cookieRadius();
+              burst(hx, hy, ["#e8b269", "#c98a3e", "#8a5426"], 2, 55, 4);
+            }
+            updateHud();
+            if (cookieHp <= 0) { gameOver(); return; }
+          } else {
+            // Crawl toward the cookie (or mill around the crumbs when it's gone).
+            var targetR = state === "over" ? rand(18, 60) : 0;
+            var dirA = Math.atan2(CY - b.y, CX - b.x);
+            var sp = b.speed * speedMult();
+            if (b.type === "fly") sp *= 0.65 + 0.55 * Math.abs(Math.sin(globalT * 3.1 + b.phase));
+            if (state === "over" && dCenter < 46) sp = 12;
+            var wob = Math.sin(globalT * b.wobbleFreq + b.phase) * b.wobbleAmp;
+            var vx = Math.cos(dirA) * sp + Math.cos(dirA + Math.PI / 2) * wob;
+            var vy = Math.sin(dirA) * sp + Math.sin(dirA + Math.PI / 2) * wob;
+            if (state === "over" && dCenter < targetR) { vx *= -0.4; vy *= -0.4; }
+            b.x += vx * dt;
+            b.y += vy * dt;
+            b.angle = Math.atan2(vy, vx);
+          }
+
+          if (b.type === "golden" && state === "playing") {
+            b.sparkleTimer -= dt;
+            if (b.sparkleTimer <= 0) {
+              b.sparkleTimer = 0.09;
+              particles.push({
+                x: b.x + rand(-12, 12), y: b.y + rand(-12, 12),
+                vx: rand(-14, 14), vy: rand(-26, -8),
+                life: 0.55, t: 0, size: rand(3, 5), color: "#ffd94d"
+              });
+            }
+          }
+        }
+
+        if (eatingCount > 0 && state === "playing") {
+          nibbleSfxTimer -= dt;
+          if (nibbleSfxTimer <= 0) { nibbleSfxTimer = rand(0.16, 0.34); sfx.nibble(); }
+        }
+      }
+
+      function updateFx(dt) {
+        var i;
+        for (i = particles.length - 1; i >= 0; i--) {
+          var p = particles[i];
+          p.t += dt;
+          if (p.t >= p.life) { particles.splice(i, 1); continue; }
+          p.x += p.vx * dt; p.y += p.vy * dt;
+          p.vx *= (1 - 3.2 * dt); p.vy *= (1 - 3.2 * dt);
+        }
+        for (i = splats.length - 1; i >= 0; i--) {
+          splats[i].t += dt;
+          if (splats[i].t > 14) splats.splice(i, 1);
+        }
+        for (i = ripples.length - 1; i >= 0; i--) {
+          ripples[i].t += dt;
+          if (ripples[i].t > 0.32) ripples.splice(i, 1);
+        }
+      }
+
+      /* ---------------- Pixel drawing helpers ---------------- */
+      function pixEllipse(c, cx, cy, rx, ry, color, cell) {
+        cell = cell || 3;
+        c.fillStyle = color;
+        for (var gx = -rx; gx <= rx; gx += cell) {
+          for (var gy = -ry; gy <= ry; gy += cell) {
+            var nx = gx / rx, ny = gy / ry;
+            if (nx * nx + ny * ny <= 1) c.fillRect(cx + gx - cell / 2, cy + gy - cell / 2, cell, cell);
+          }
+        }
+      }
+      function pixLine(c, x1, y1, x2, y2, color, width) {
+        c.strokeStyle = color;
+        c.lineWidth = width || 3;
+        c.lineCap = "square";
+        c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke();
+      }
+      function legs(c, bug, hipYs, reach, color, width, bend) {
+        for (var s = -1; s <= 1; s += 2) {
+          for (var i = 0; i < hipYs.length; i++) {
+            var hipY = hipYs[i];
+            var swing = Math.sin(bug.legPhase + i * 2.1 + (s > 0 ? Math.PI : 0)) * 6;
+            var kneeX = s * reach, kneeY = hipY - (bend || 7);
+            var footX = s * (reach + 6), footY = hipY + 9 + swing;
+            pixLine(c, s * 5, hipY, kneeX, kneeY, color, width);
+            pixLine(c, kneeX, kneeY, footX, footY, color, width);
+          }
+        }
+      }
+      function antennae(c, x, y, spread, len, color) {
+        var wig = Math.sin(globalT * 9 + x) * 2;
+        pixLine(c, -x, y, -x - spread, y - len + wig, color, 3);
+        pixLine(c, x, y, x + spread, y - len - wig, color, 3);
+      }
+
+      /* Bug bodies are drawn head-up (-y is forward), then rotated to heading. */
+      function drawBugBody(c, bug) {
+        var t = bug.type;
+        if (t === "ant" || t === "golden") {
+          var dark = t === "golden" ? "#a87408" : "#3a1d10";
+          var mid = t === "golden" ? "#e8b81e" : "#6d3418";
+          var lite = t === "golden" ? "#ffd94d" : "#8a4a20";
+          legs(c, bug, [-6, 0, 7], 13, dark, 3);
+          antennae(c, 4, -17, 7, 10, dark);
+          pixEllipse(c, 0, 13, 10.5, 13.5, mid);            // abdomen
+          pixEllipse(c, -3, 9, 4.5, 6, lite);
+          pixLine(c, -8, 15, 8, 15, dark, 3);
+          pixLine(c, -7, 21, 7, 21, dark, 3);
+          pixEllipse(c, 0, -1, 6, 8.5, mid);                 // thorax
+          pixEllipse(c, 0, -13, 8.5, 8.5, mid);              // head
+          pixEllipse(c, -3, -16, 3, 3, lite);
+          c.fillStyle = "#140a05";
+          c.fillRect(-6, -16, 3.4, 3.4); c.fillRect(2.6, -16, 3.4, 3.4);
+          c.fillStyle = "#fff";
+          c.fillRect(-5, -15, 1.6, 1.6); c.fillRect(3.6, -15, 1.6, 1.6);
+          pixLine(c, -4, -20, -7, -24, dark, 3);             // mandibles
+          pixLine(c, 4, -20, 7, -24, dark, 3);
+        } else if (t === "beetle") {
+          legs(c, bug, [-9, 0, 10], 17, "#1d1430", 4);
+          antennae(c, 5, -20, 8, 9, "#1d1430");
+          pixEllipse(c, 0, 3, 17, 21, "#3b2a6b");            // shell
+          pixEllipse(c, -6, -3, 8, 13, "#54409b");
+          pixEllipse(c, -8, -9, 4, 6, "#8d7ce0");
+          pixLine(c, 0, -16, 0, 23, "#1d1430", 3);           // shell split
+          c.fillStyle = "#241840";
+          [[-9, 4], [9, 4], [-7, 13], [7, 13], [-10, -5], [10, -5]].forEach(function (p) {
+            c.fillRect(p[0] - 2.4, p[1] - 2.4, 4.8, 4.8);
+          });
+          pixEllipse(c, 0, -18, 9, 8, "#241840");            // head
+          pixLine(c, 0, -24, 0, -33, "#241840", 4);          // horn
+          pixLine(c, 0, -33, -5, -38, "#241840", 3);
+          pixLine(c, 0, -33, 5, -38, "#241840", 3);
+          c.fillStyle = "#ffcf4d";
+          c.fillRect(-6, -20, 3.4, 3.4); c.fillRect(2.6, -20, 3.4, 3.4);
+          if (bug.hp < bug.maxHp) {                          // cracked shell
+            pixLine(c, -3, -12, 4, -2, "#120a24", 3);
+            pixLine(c, 4, -2, -4, 8, "#120a24", 3);
+            pixLine(c, -4, 8, 3, 17, "#120a24", 3);
+            pixLine(c, 4, -2, 11, 3, "#120a24", 3);
+          }
+        } else if (t === "spider") {
+          legs(c, bug, [-13, -5, 4, 12], 24, "#191919", 3.4, 13);
+          pixEllipse(c, 0, 10, 14, 15, "#2b2b2b");           // abdomen
+          pixEllipse(c, -4, 5, 6, 7, "#454545");
+          c.fillStyle = "#7a1f1f";
+          c.fillRect(-3, 8, 6, 6); c.fillRect(-1.5, 14, 3, 5); // marking
+          pixEllipse(c, 0, -9, 9.5, 9.5, "#1d1d1d");         // head
+          c.fillStyle = "#e0452f";
+          c.fillRect(-6, -14, 3.6, 3.6); c.fillRect(2.4, -14, 3.6, 3.6);
+          c.fillRect(-2, -17, 3, 3); c.fillRect(0.5, -17, 3, 3);
+          pixLine(c, -4, -17, -7, -23, "#191919", 3.4);      // fangs
+          pixLine(c, 4, -17, 7, -23, "#191919", 3.4);
+        } else if (t === "fly") {
+          var flap = 0.55 + 0.45 * Math.abs(Math.sin(globalT * 34 + bug.phase));
+          c.globalAlpha = 0.55;
+          pixEllipse(c, -15, -2, 13 * flap + 4, 7, "#cfe8ff");
+          pixEllipse(c, 15, -2, 13 * flap + 4, 7, "#cfe8ff");
+          c.globalAlpha = 1;
+          legs(c, bug, [-5, 1, 7], 11, "#2e2e2e", 2.6);
+          pixEllipse(c, 0, 9, 9.5, 13, "#5a5a5a");           // abdomen
+          pixLine(c, -8, 6, 8, 6, "#333", 3);
+          pixLine(c, -8.5, 12, 8.5, 12, "#333", 3);
+          pixLine(c, -7, 18, 7, 18, "#333", 3);
+          pixEllipse(c, 0, -4, 8, 8, "#6e6e6e");             // thorax
+          pixEllipse(c, -6, -13, 6.5, 7, "#b3201c");         // big red eyes
+          pixEllipse(c, 6, -13, 6.5, 7, "#b3201c");
+          c.fillStyle = "#ff8a75";
+          c.fillRect(-8.5, -17, 3, 3); c.fillRect(3.5, -17, 3, 3);
+        } else if (t === "roach") {
+          legs(c, bug, [-10, 0, 11], 16, "#3d2708", 3.4);
+          var wig2 = Math.sin(globalT * 7 + bug.phase) * 4;
+          pixLine(c, -4, -19, -14, -34 + wig2, "#3d2708", 2.6);
+          pixLine(c, -14, -34 + wig2, -20, -44 + wig2, "#3d2708", 2.6);
+          pixLine(c, 4, -19, 14, -34 - wig2, "#3d2708", 2.6);
+          pixLine(c, 14, -34 - wig2, 20, -44 - wig2, "#3d2708", 2.6);
+          pixEllipse(c, 0, 2, 14, 22, "#7a4a14");            // shell
+          pixEllipse(c, -5, -4, 6.5, 13, "#9c6524");
+          pixEllipse(c, -6, -10, 3.5, 6, "#c08a3e");
+          pixLine(c, 0, -14, 0, 23, "#4d2c08", 3);
+          [-4, 3, 10, 17].forEach(function (y) {
+            pixLine(c, -11, y, 11, y, "rgba(77,44,8,.55)", 2.6);
+          });
+          pixEllipse(c, 0, -17, 8, 7.5, "#5d370c");          // head
+          c.fillStyle = "#140a05";
+          c.fillRect(-6, -20, 3.4, 3.4); c.fillRect(2.6, -20, 3.4, 3.4);
+        }
+        if (bug.flash > 0) {
+          c.globalAlpha = clamp(bug.flash / 0.14, 0, 1) * 0.75;
+          pixEllipse(c, 0, 0, bug.size, bug.size * 1.1, "#ffffff");
+          c.globalAlpha = 1;
+        }
+      }
+
+      function drawBug(c, bug) {
+        c.save();
+        c.translate(bug.x, bug.y);
+        // soft shadow
+        c.globalAlpha = 0.22;
+        pixEllipse(c, 3, 5, bug.size * 0.85, bug.size * 0.7, "#5b2c14");
+        c.globalAlpha = 1;
+        c.rotate(bug.angle + Math.PI / 2);
+        if (bug.type === "golden") {
+          var pulse = 1 + Math.sin(globalT * 6 + bug.phase) * 0.12;
+          c.globalAlpha = 0.35;
+          pixEllipse(c, 0, 0, bug.size * 1.35 * pulse, bug.size * 1.35 * pulse, "#ffd94d");
+          c.globalAlpha = 1;
+        }
+        drawBugBody(c, bug);
+        c.restore();
+      }
+
+      function drawSplat(c, s) {
+        var alpha = s.t > 10 ? clamp(1 - (s.t - 10) / 4, 0, 1) : 1;
+        c.save();
+        c.globalAlpha = alpha;
+        c.translate(s.x, s.y);
+        // goo pool + droplets (blood + bug goo)
+        pixEllipse(c, 0, 0, s.size * 1.05, s.size * 0.8, s.goo, 4);
+        pixEllipse(c, -s.size * 0.3, -s.size * 0.2, s.size * 0.55, s.size * 0.42, "#a11f1f", 4);
+        for (var i = 0; i < s.drops.length; i++) {
+          var d = s.drops[i];
+          pixEllipse(c, d.dx, d.dy, d.r, d.r * 0.8, i % 2 ? s.goo : "#c22f1e", 3);
+        }
+        // flattened remains, legs splayed
+        c.rotate(s.angle + Math.PI / 2);
+        pixEllipse(c, 0, 0, s.size * 0.95, s.size * 0.55, "rgba(30,16,8,.85)", 4);
+        for (var l = 0; l < 6; l++) {
+          var side = l % 2 ? 1 : -1, ly = -s.size * 0.4 + Math.floor(l / 2) * s.size * 0.4;
+          pixLine(c, side * s.size * 0.6, ly, side * s.size * 1.25, ly + (l % 3 - 1) * 8, "rgba(30,16,8,.85)", 3);
+        }
+        c.restore();
+      }
+
+      /* ---------------- Scene ---------------- */
+      var CHIPS = [
+        [-0.42, -0.3, 9], [0.18, -0.52, 8], [0.52, -0.12, 10], [-0.08, -0.05, 11],
+        [0.34, 0.34, 9], [-0.5, 0.28, 8], [-0.16, 0.55, 9], [0.62, 0.42, 7],
+        [-0.66, -0.02, 7], [0.05, -0.78, 7], [-0.34, -0.62, 7], [0.7, -0.44, 6]
+      ];
+      var CRACKS = [
+        [[-0.1, -0.7], [0.05, -0.35], [-0.12, 0.02], [0.08, 0.4]],
+        [[0.55, -0.3], [0.3, -0.05], [0.42, 0.3]],
+        [[-0.6, 0.35], [-0.3, 0.22], [-0.15, 0.55]]
+      ];
+
+      function drawBackground(c) {
+        c.fillStyle = "#fff6e3";
+        c.fillRect(0, 0, W, H);
+        var cell = 60;
+        c.fillStyle = "rgba(214,69,57,.34)";
+        for (var x = 0; x < W; x += cell * 2) c.fillRect(x, 0, cell, H);
+        for (var y = 0; y < H; y += cell * 2) c.fillRect(0, y, W, cell);
+        // woven speckle
+        c.fillStyle = "rgba(120,50,30,.10)";
+        for (var gx = 0; gx < W; gx += 12) {
+          for (var gy = 0; gy < H; gy += 12) {
+            if (hash2(gx, gy) > 0.72) c.fillRect(gx, gy, 4, 4);
+          }
+        }
+        // scattered crumbs away from the plate
+        c.fillStyle = "#c98a3e";
+        for (var i = 0; i < 26; i++) {
+          var px = hash2(i, 7) * W, py = hash2(i, 13) * H;
+          if (dist(px, py, CX, CY) > 140) c.fillRect(px, py, 4, 4);
+        }
+      }
+
+      function drawPlateAndCookie(c) {
+        // plate shadow + plate
+        c.globalAlpha = 0.25;
+        pixEllipse(c, CX + 5, CY + 9, 114, 108, "#7a2d1c", 6);
+        c.globalAlpha = 1;
+        pixEllipse(c, CX, CY, 114, 114, "#b9cddd", 5);
+        pixEllipse(c, CX, CY, 106, 106, "#fffdf6", 5);
+        // blue rim dots
+        c.fillStyle = "#5b87b8";
+        for (var i = 0; i < 24; i++) {
+          var a = (i / 24) * Math.PI * 2;
+          c.fillRect(CX + Math.cos(a) * 110 - 3, CY + Math.sin(a) * 110 - 3, 6, 6);
+        }
+        pixEllipse(c, CX, CY, 94, 94, "#f3ead8", 5);
+
+        var R = cookieRadius();
+        if (R <= 1) {
+          // crumbs where the cookie was
+          for (var k = 0; k < 30; k++) {
+            var ca = hash2(k, 3) * Math.PI * 2, cd = hash2(k, 5) * 52;
+            c.fillStyle = k % 3 ? "#c98a3e" : "#4a2a16";
+            c.fillRect(CX + Math.cos(ca) * cd, CY + Math.sin(ca) * cd, 5, 5);
+          }
+          return;
+        }
+        // cookie body with bite notches cut out
+        var cell = 4;
+        for (var gx = -R - 6; gx <= R + 6; gx += cell) {
+          for (var gy = -R - 6; gy <= R + 6; gy += cell) {
+            var d = Math.sqrt(gx * gx + gy * gy);
+            var jag = 1 + (hash2(Math.round(gx / cell), Math.round(gy / cell)) - 0.5) * 0.055;
+            if (d > R * jag) continue;
+            var inBite = false, nearBite = false;
+            for (var bi = 0; bi < bites.length; bi++) {
+              var bite = bites[bi];
+              var bx = Math.cos(bite.angle) * R, by = Math.sin(bite.angle) * R;
+              var bd = dist(gx, gy, bx, by);
+              if (bd < bite.r) { inBite = true; break; }
+              if (bd < bite.r + 7) nearBite = true;
+            }
+            if (inBite) continue;
+            var h = hash2(gx * 0.7, gy * 0.7);
+            var col;
+            if (nearBite) col = "#f0c078";
+            else if (d > R - 9) col = "#a86a2c";
+            else if (h > 0.82) col = "#e8b269";
+            else if (h > 0.4) col = "#d99a4e";
+            else col = "#cf8f42";
+            c.fillStyle = col;
+            c.fillRect(CX + gx - cell / 2, CY + gy - cell / 2, cell, cell);
+          }
+        }
+        // chocolate chips
+        for (var ci = 0; ci < CHIPS.length; ci++) {
+          var chip = CHIPS[ci];
+          var chx = chip[0] * R, chy = chip[1] * R;
+          var eaten = false;
+          for (var bj = 0; bj < bites.length; bj++) {
+            var bt = bites[bj];
+            if (dist(chx, chy, Math.cos(bt.angle) * R, Math.sin(bt.angle) * R) < bt.r) eaten = true;
+          }
+          if (eaten) continue;
+          var cr = chip[2] * (0.55 + 0.45 * R / 86);
+          pixEllipse(c, CX + chx, CY + chy, cr, cr * 0.85, "#4a2a16", 3);
+          c.fillStyle = "#7a4a26";
+          c.fillRect(CX + chx - cr * 0.4, CY + chy - cr * 0.45, 3.4, 3.4);
+        }
+        // cracks as it weakens
+        if (cookieHp < 48) {
+          c.globalAlpha = clamp((48 - cookieHp) / 30, 0.25, 1);
+          for (var cri = 0; cri < CRACKS.length; cri++) {
+            var pts = CRACKS[cri];
+            for (var pi = 0; pi < pts.length - 1; pi++) {
+              pixLine(c,
+                CX + pts[pi][0] * R, CY + pts[pi][1] * R,
+                CX + pts[pi + 1][0] * R, CY + pts[pi + 1][1] * R,
+                "#8a5426", 3);
+            }
+          }
+          c.globalAlpha = 1;
+        }
+      }
+
+      function render() {
+        ctx.save();
+        if (shake > 0) ctx.translate(rand(-shake, shake), rand(-shake, shake));
+        drawBackground(ctx);
+        for (var i = 0; i < splats.length; i++) drawSplat(ctx, splats[i]);
+        drawPlateAndCookie(ctx);
+
+        if (state === "title") {
+          for (var a = 0; a < ambient.length; a++) drawBug(ctx, ambient[a]);
+        } else {
+          // eating bugs on top of the cookie edge, crawlers below them
+          for (var b = 0; b < bugs.length; b++) if (bugs[b].state !== "eat") drawBug(ctx, bugs[b]);
+          for (var e = 0; e < bugs.length; e++) if (bugs[e].state === "eat") drawBug(ctx, bugs[e]);
+        }
+
+        for (var p = 0; p < particles.length; p++) {
+          var pt = particles[p];
+          ctx.globalAlpha = clamp(1 - pt.t / pt.life, 0, 1);
+          ctx.fillStyle = pt.color;
+          ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+        }
+        ctx.globalAlpha = 1;
+
+        for (var r = 0; r < ripples.length; r++) {
+          var rp = ripples[r], prog = rp.t / 0.32;
+          ctx.globalAlpha = (1 - prog) * 0.55;
+          ctx.strokeStyle = "#8a2b12";
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, 8 + prog * 40, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+
+        // danger vignette
+        if (state === "playing" && cookieHp <= 30) {
+          var pulse = 0.16 + 0.12 * Math.sin(globalT * 6);
+          var grad = ctx.createRadialGradient(CX, CY, 170, CX, CY, 350);
+          grad.addColorStop(0, "rgba(179,32,28,0)");
+          grad.addColorStop(1, "rgba(179,32,28," + pulse + ")");
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, W, H);
+        }
+        ctx.restore();
+      }
+
+      /* ---------------- Main loop ---------------- */
+      var lastTs = 0;
+      function frame(ts) {
+        requestAnimationFrame(frame);
+        if (!lastTs) lastTs = ts;
+        var dt = Math.min(0.05, (ts - lastTs) / 1000);
+        lastTs = ts;
+        update(dt);
+        render();
+      }
+      requestAnimationFrame(frame);
+
+      /* ---------------- Input ---------------- */
+      function stageCoords(ev) {
+        var rect = stage.getBoundingClientRect();
+        return {
+          x: (ev.clientX - rect.left) / rect.width * W,
+          y: (ev.clientY - rect.top) / rect.height * H
+        };
+      }
+      canvas.addEventListener("pointerdown", function (ev) {
+        ev.preventDefault();
+        var p = stageCoords(ev);
+        if (state === "playing") squishAt(p.x, p.y);
+      });
+      titleOverlay.addEventListener("pointerdown", function (ev) {
+        ev.preventDefault();
+        startGame();
+      });
+      overOverlay.addEventListener("pointerdown", function (ev) {
+        ev.preventDefault();
+        if (globalT - overAt < 1.1) return; // don't restart on a stray squish tap
+        startGame();
+      });
+      pausedOverlay.addEventListener("pointerdown", function (ev) {
+        ev.preventDefault();
+        resumeGame();
+      });
+      muteBtn.addEventListener("pointerdown", function (ev) {
+        ev.stopPropagation();
+        ev.preventDefault();
+        ensureAudio();
+        muted = !muted;
+        if (masterGain) masterGain.gain.value = muted ? 0 : 0.45;
+        muteBtn.classList.toggle("muted", muted);
+        muteBtn.setAttribute("aria-pressed", String(muted));
+        muteBtn.setAttribute("aria-label", muted ? "Unmute sound" : "Mute sound");
+        if (!muted) sfx.start();
+      });
+      stage.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) pauseGame();
+      });
+      document.addEventListener("keydown", function (ev) {
+        if (ev.code === "Space" || ev.code === "Enter") {
+          ev.preventDefault();
+          if (state === "title" || state === "over") startGame();
+          else if (state === "paused") resumeGame();
+        } else if (ev.key === "m" || ev.key === "M") {
+          muteBtn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        } else if (ev.key === "p" || ev.key === "P" || ev.key === "Escape") {
+          if (state === "playing") pauseGame();
+          else if (state === "paused") resumeGame();
+        }
+      });
+
+      /* Legend icons drawn with the same bug renderer. */
+      function drawLegend(id, type) {
+        var el = document.getElementById(id);
+        if (!el) return;
+        var c = el.getContext("2d");
+        c.imageSmoothingEnabled = false;
+        var zoom = type === "beetle" ? 1.25 : 1.45;
+        c.translate(48, 48); c.scale(zoom, zoom); c.translate(-48, -48);
+        var bug = {
+          type: type, x: 48, y: 48, angle: -Math.PI / 2,
+          size: TYPES[type].size, hp: TYPES[type].hp, maxHp: TYPES[type].hp,
+          phase: 1, legPhase: 2, flash: 0, state: "crawl"
+        };
+        drawBug(c, bug);
+      }
+      drawLegend("legendBeetle", "beetle");
+      drawLegend("legendGolden", "golden");
+
+      updateHud();
+
+      /* Small handle for automated checks. */
+      window.__bugSquish = {
+        start: startGame,
+        squishAt: squishAt,
+        spawn: function (type) { return spawnBug(type); },
+        state: function () {
+          return {
+            state: state, score: score, cookieHp: cookieHp, elapsed: elapsed,
+            bugs: bugs.map(function (b) {
+              return { type: b.type, x: b.x, y: b.y, state: b.state, hp: b.hp };
+            })
+          };
+        },
+        setCookieHp: function (v) { cookieHp = v; updateHud(); }
+      };
+    </script>
+  </body>
+</html>
