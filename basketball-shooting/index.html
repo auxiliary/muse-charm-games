@@ -1,0 +1,887 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark only" />
+<link rel="icon" href="data:," />
+<title>Basketball Shooting</title>
+<script id="hatch-space-target">
+  (() => {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const root = document.documentElement;
+    const target = params.get("hatch_target");
+    if (target === "tv" || target === "charm") root.dataset.hatchTarget = target;
+    const widget = params.get("hatch_view") === "widget";
+    root.dataset.hatchView = widget ? "widget" : "app";
+    if (widget) {
+      root.dataset.hatchWidget = params.get("hatch_widget") || "default";
+      root.dataset.hatchInstance = params.get("hatch_instance") || "";
+      const sizes = ["small", "medium", "large", "watch", "watch_round"];
+      root.dataset.hatchSize = sizes.includes(params.get("hatch_size")) ? params.get("hatch_size") : "small";
+      const style = document.createElement("style");
+      style.textContent = 'html[data-hatch-view="widget"], html[data-hatch-view="widget"] body { background: transparent; }';
+      document.head.prepend(style);
+    }
+  })();
+</script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+  #frame {
+    position: fixed; left: 50%; top: 50%; width: 480px; height: 480px;
+    transform: translate(-50%, -50%);
+    background: #07121f; overflow: hidden; touch-action: none;
+  }
+  canvas { display: block; width: 480px; height: 480px; }
+  #mute {
+    position: absolute; left: 384px; top: 44px; width: 48px; height: 48px;
+    margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; z-index: 5;
+  }
+  #mute .disc {
+    width: 38px; height: 38px; border-radius: 50%;
+    background: rgba(8, 20, 34, 0.55); border: 1.5px solid rgba(255,255,255,0.35);
+    display: flex; align-items: center; justify-content: center;
+  }
+  #mute svg { width: 20px; height: 20px; display: block; }
+  #mute .waves { display: block; }
+  #mute .slash { display: none; }
+  #mute.muted .waves { display: none; }
+  #mute.muted .slash { display: block; }
+</style>
+</head>
+<body>
+<div id="frame">
+  <canvas id="game" width="480" height="480" role="img" aria-label="Basketball shooting game. Tap to start, then flick upward to shoot. Sixty seconds; swishes and streaks score bonus points.">Basketball Shooting: tap to start, flick upward to shoot through the hoop.</canvas>
+  <button id="mute" aria-label="Mute sound">
+    <span class="disc">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 9v6h4l5 4V5L8 9H4z" fill="#fff" stroke="none"></path>
+        <path class="waves" d="M16 9c1.2 1.6 1.2 4.4 0 6"></path>
+        <path class="waves" d="M18.5 6.5c2.3 3 2.3 8 0 11"></path>
+        <path class="slash" d="M16 9l6 6M22 9l-6 6"></path>
+      </svg>
+    </span>
+  </button>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var W = 480, H = 480;
+  var FLOOR_Y = 424;
+  var GRAV = 1500;
+  var BALL_R = 24;
+  var BOARD_X = 396, BOARD_W = 14, BOARD_TOP = 104, BOARD_H = 96;
+  var RIM_TIP_X = 324, RIM_Y = 188, RIM_CENTER_X = 360;
+  var SPOTS = [124, 104, 148, 92, 132, 164, 112, 156];
+  var GAME_SECONDS = 60;
+
+  var frame = document.getElementById("frame");
+  var canvas = document.getElementById("game");
+  var ctx = canvas.getContext("2d");
+  var muteBtn = document.getElementById("mute");
+
+  // Crisp rendering on hi-dpi, logical coords stay 480x480.
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  function fit() {
+    var s = Math.min(window.innerWidth, window.innerHeight) / 480;
+    if (s > 1.75) s = 1.75;
+    frame.style.transform = "translate(-50%, -50%) scale(" + s + ")";
+  }
+  window.addEventListener("resize", fit);
+  fit();
+
+  // ---------- state ----------
+  var mode = "title";           // title | playing | paused | over
+  var score = 0, best = 0, makes = 0, attempts = 0, streak = 0;
+  var timer = GAME_SECONDS, timeUp = false, lastTickSec = -1;
+  var now = 0;                  // seconds, advances while playing/title/over
+
+  var ball = {
+    x: SPOTS[0], y: FLOOR_Y - BALL_R, vx: 0, vy: 0, angle: 0,
+    state: "ready",             // ready | flying | scored | dead
+    spotX: SPOTS[0], spawnT: 1, shotT: 0,
+    contactRim: false, contactBoard: false, fromBelow: false,
+    respawnAt: 0, floorHit: false
+  };
+  var spotIdx = 0;
+
+  var hoopPhase = 0, hoopAmp = 0, hoopDy = 0;
+  var netAnim = 0, netSway = 0;
+  var particles = [];
+  var trail = [];
+
+  // aiming
+  var aiming = false, aimStart = null, aimCur = null, aimSamples = [];
+  var consumeTap = false;       // swallow the tap that starts/restarts/resumes
+  var kbAim = false, kbAngle = 73.5, kbPower = 950;
+
+  // ---------- audio ----------
+  var audioCtx = null, master = null, muted = false;
+  function ensureAudio() {
+    if (audioCtx) { if (audioCtx.state === "suspended") audioCtx.resume(); return; }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = new AC();
+    master = audioCtx.createGain();
+    master.gain.value = muted ? 0 : 0.45;
+    master.connect(audioCtx.destination);
+  }
+  function tone(freq, dur, type, vol, slideTo, delay) {
+    if (!audioCtx || muted) return;
+    var t = audioCtx.currentTime + (delay || 0);
+    var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  function noiseBurst(dur, freq, vol, delay) {
+    if (!audioCtx || muted) return;
+    var t = audioCtx.currentTime + (delay || 0);
+    var len = Math.max(1, (dur * audioCtx.sampleRate) | 0);
+    var buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    var src = audioCtx.createBufferSource(); src.buffer = buf;
+    var f = audioCtx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = freq; f.Q.value = 0.9;
+    var g = audioCtx.createGain(); g.gain.value = vol;
+    src.connect(f); f.connect(g); g.connect(master);
+    src.start(t);
+  }
+  var lastClang = 0, lastThud = 0;
+  function sfxBounce(impact) { tone(95, 0.13, "sine", Math.min(0.5, impact / 1400), 52); }
+  function sfxClang() {
+    if (now - lastClang < 0.12) return; lastClang = now;
+    tone(618, 0.28, "triangle", 0.16); tone(927, 0.18, "triangle", 0.09);
+  }
+  function sfxBoard() {
+    if (now - lastThud < 0.12) return; lastThud = now;
+    tone(150, 0.12, "sine", 0.3, 90);
+  }
+  function sfxSwish() { noiseBurst(0.32, 950, 0.5); }
+  function sfxScore() { tone(660, 0.11, "triangle", 0.22); tone(880, 0.16, "triangle", 0.22, null, 0.09); }
+  function sfxBuzzer() { tone(164, 0.75, "sawtooth", 0.2); tone(165, 0.75, "square", 0.07); }
+  function buzz(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+
+  muteBtn.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+  muteBtn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    muted = !muted;
+    muteBtn.classList.toggle("muted", muted);
+    muteBtn.setAttribute("aria-label", muted ? "Unmute sound" : "Mute sound");
+    ensureAudio();
+    if (master) master.gain.value = muted ? 0 : 0.45;
+  });
+
+  // ---------- game flow ----------
+  function resetBall(newSpot) {
+    if (newSpot) {
+      var next;
+      do { next = (Math.random() * SPOTS.length) | 0; } while (next === spotIdx);
+      spotIdx = next;
+    }
+    ball.spotX = SPOTS[spotIdx];
+    ball.x = ball.spotX; ball.y = FLOOR_Y - BALL_R;
+    ball.vx = 0; ball.vy = 0; ball.angle = 0;
+    ball.state = "ready"; ball.spawnT = 0; ball.shotT = 0;
+    ball.contactRim = false; ball.contactBoard = false;
+    ball.fromBelow = false; ball.floorHit = false;
+    trail.length = 0;
+  }
+
+  function startGame() {
+    score = 0; makes = 0; attempts = 0; streak = 0;
+    timer = GAME_SECONDS; timeUp = false; lastTickSec = -1;
+    hoopPhase = 0; hoopAmp = 0; hoopDy = 0;
+    particles.length = 0;
+    spotIdx = 0;
+    resetBall(false);
+    ball.spawnT = 1;
+    mode = "playing";
+  }
+
+  function endGame() {
+    mode = "over";
+    if (score > best) best = score;
+    aiming = false;
+  }
+
+  function shoot(vx, vy) {
+    if (mode !== "playing" || ball.state !== "ready" || timeUp) return false;
+    ball.vx = vx; ball.vy = vy;
+    ball.state = "flying"; ball.shotT = 0;
+    ball.contactRim = false; ball.contactBoard = false;
+    ball.fromBelow = false; ball.floorHit = false;
+    attempts++;
+    aiming = false; kbAim = false;
+    trail.length = 0;
+    noiseBurst(0.12, 500, 0.10);
+    return true;
+  }
+
+  function onScore() {
+    var swish = !ball.contactRim && !ball.contactBoard;
+    streak++;
+    makes++;
+    var pts = 2 + (swish ? 1 : 0) + (streak >= 3 ? 1 : 0);
+    score += pts;
+    ball.state = "scored";
+    ball.respawnAt = now + 0.85;
+    netAnim = 1;
+    netSway = Math.max(-16, Math.min(16, ball.vx * 0.045));
+    if (swish) sfxSwish();
+    sfxScore();
+    buzz(14);
+    var rimY = RIM_Y + hoopDy;
+    var colors = ["#ffb03a", "#ff7a1a", "#ffffff", "#ffd97a"];
+    for (var i = 0; i < 26; i++) {
+      var a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 190;
+      particles.push({
+        x: RIM_CENTER_X, y: rimY + 8,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 70,
+        life: 0.55 + Math.random() * 0.4, t: 0,
+        r: 2 + Math.random() * 2.6, c: colors[i % colors.length]
+      });
+    }
+  }
+
+  function scheduleMiss(delay) {
+    if (ball.state !== "flying") return;
+    ball.state = "dead";
+    ball.respawnAt = now + delay;
+    streak = 0;
+  }
+
+  // ---------- physics ----------
+  function stepBall(dt) {
+    if (ball.state !== "flying" && ball.state !== "scored" && ball.state !== "dead") return;
+    ball.shotT += dt;
+    var rimY = RIM_Y + hoopDy;
+    var sub = 4, sdt = dt / sub;
+    for (var i = 0; i < sub; i++) {
+      var prevX = ball.x, prevY = ball.y;
+      ball.vy += GRAV * sdt;
+      if (ball.state === "scored") {
+        ball.vx += (RIM_CENTER_X - ball.x) * 10 * sdt;
+        ball.vx *= (1 - 6 * sdt);
+        if (ball.vy > 540) ball.vy = 540;
+      }
+      ball.x += ball.vx * sdt;
+      ball.y += ball.vy * sdt;
+      ball.angle += (ball.vx / BALL_R) * sdt * 0.55 - 2.2 * sdt; // backspin feel
+
+      // scoring: centre crosses the rim plane downward inside the ring
+      if (ball.state === "flying") {
+        if (prevY < rimY && ball.y >= rimY && ball.vy > 0) {
+          if (ball.x >= RIM_TIP_X + 16 && ball.x <= BOARD_X - 14 && !ball.fromBelow) {
+            onScore();
+          }
+        } else if (prevY > rimY && ball.y <= rimY && ball.vy < 0) {
+          if (ball.x > RIM_TIP_X && ball.x < BOARD_X) ball.fromBelow = true;
+        }
+        if (ball.fromBelow && (ball.y < rimY - 64 || ball.x < RIM_TIP_X - 40 || ball.x > BOARD_X + 40)) {
+          ball.fromBelow = false;
+        }
+      }
+
+      var rEff = BALL_R - 2;
+
+      // walls
+      if (ball.x < BALL_R) { ball.x = BALL_R; ball.vx = Math.abs(ball.vx) * 0.55; }
+      if (ball.x > W - BALL_R) { ball.x = W - BALL_R; ball.vx = -Math.abs(ball.vx) * 0.55; }
+      if (ball.y < BALL_R - 30) { ball.y = BALL_R - 30; ball.vy = Math.abs(ball.vy) * 0.4; }
+
+      // floor
+      if (ball.y > FLOOR_Y - BALL_R) {
+        ball.y = FLOOR_Y - BALL_R;
+        if (ball.vy > 130) {
+          sfxBounce(ball.vy);
+          ball.vy = -ball.vy * 0.62;
+          ball.vx *= 0.78;
+          if (ball.state === "flying" && !ball.floorHit) {
+            ball.floorHit = true;
+            scheduleMiss(0.75);
+          }
+        } else {
+          ball.vy = 0;
+          ball.vx *= (1 - 5 * sdt);
+          if (ball.state === "flying") scheduleMiss(0.4);
+        }
+      }
+
+      if (ball.state === "flying" || ball.state === "dead") {
+        // backboard (circle vs rect)
+        var bx = BOARD_X, by = BOARD_TOP + hoopDy;
+        var cx = Math.max(bx, Math.min(ball.x, bx + BOARD_W));
+        var cy = Math.max(by, Math.min(ball.y, by + BOARD_H));
+        var dx = ball.x - cx, dy = ball.y - cy;
+        var d2 = dx * dx + dy * dy;
+        if (d2 < rEff * rEff) {
+          var d = Math.sqrt(d2) || 0.001;
+          var nx, ny;
+          if (d2 > 0.0001) { nx = dx / d; ny = dy / d; }
+          else { nx = -1; ny = 0; }
+          ball.x = cx + nx * rEff;
+          ball.y = cy + ny * rEff;
+          var vn = ball.vx * nx + ball.vy * ny;
+          if (vn < 0) {
+            ball.vx -= (1 + 0.52) * vn * nx;
+            ball.vy -= (1 + 0.52) * vn * ny;
+            if (ball.state === "flying") ball.contactBoard = true;
+            if (-vn > 160) sfxBoard();
+          }
+        }
+        // front rim tip (circle vs circle)
+        var tx = RIM_TIP_X, ty = rimY;
+        var rdx = ball.x - tx, rdy = ball.y - ty;
+        var rd = Math.sqrt(rdx * rdx + rdy * rdy);
+        var minD = rEff + 6;
+        if (rd < minD && rd > 0.001) {
+          var rnx = rdx / rd, rny = rdy / rd;
+          ball.x = tx + rnx * minD;
+          ball.y = ty + rny * minD;
+          var rvn = ball.vx * rnx + ball.vy * rny;
+          if (rvn < 0) {
+            ball.vx -= (1 + 0.44) * rvn * rnx;
+            ball.vy -= (1 + 0.44) * rvn * rny;
+            ball.vx += (Math.random() - 0.5) * 14; // avoid balancing on the rim
+            if (ball.state === "flying") ball.contactRim = true;
+            if (-rvn > 140) { sfxClang(); buzz(7); }
+          }
+        }
+      }
+      void prevX;
+    }
+
+    if (streak >= 2 && ball.state === "flying") {
+      trail.push({ x: ball.x, y: ball.y, t: 0 });
+      if (trail.length > 16) trail.shift();
+    }
+
+    // shot resolution / respawn
+    if ((ball.state === "scored" || ball.state === "dead") && now >= ball.respawnAt) {
+      if (timeUp) { endGame(); return; }
+      resetBall(true);
+    }
+    if (ball.state === "flying" && ball.shotT > 2.6) scheduleMiss(0.15);
+  }
+
+  function hoopTargetAmp() {
+    if (makes < 4) return 0;
+    if (makes < 8) return 14;
+    if (makes < 12) return 22;
+    return 30;
+  }
+
+  function update(dt) {
+    if (mode === "paused") return;
+    now += dt;
+
+    // hoop drift (ramps in after a few makes)
+    if (mode === "playing") {
+      var target = hoopTargetAmp();
+      hoopAmp += (target - hoopAmp) * Math.min(1, dt * 0.8);
+      hoopPhase += dt * Math.min(1.7, 0.85 + makes * 0.055);
+      hoopDy = hoopAmp * Math.sin(hoopPhase);
+    } else {
+      hoopAmp *= (1 - Math.min(1, dt * 2));
+      hoopDy = hoopAmp * Math.sin(hoopPhase);
+    }
+    netAnim = Math.max(0, netAnim - dt * 2.4);
+    netSway *= (1 - Math.min(1, dt * 5));
+
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.t += dt;
+      p.vy += 620 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.t >= p.life) particles.splice(i, 1);
+    }
+    for (var j = trail.length - 1; j >= 0; j--) {
+      trail[j].t += dt;
+      if (trail[j].t > 0.32) trail.splice(j, 1);
+    }
+
+    if (ball.spawnT < 1) ball.spawnT = Math.min(1, ball.spawnT + dt * 4);
+
+    if (mode !== "playing") return;
+
+    if (!timeUp) {
+      timer -= dt;
+      var sec = Math.ceil(timer);
+      if (timer <= 5.05 && sec !== lastTickSec && sec > 0) {
+        lastTickSec = sec;
+        tone(1050, 0.06, "triangle", 0.12);
+      }
+      if (timer <= 0) {
+        timer = 0; timeUp = true;
+        sfxBuzzer(); buzz(30);
+        if (ball.state === "ready" || ball.state === "dead") { endGame(); return; }
+      }
+    }
+    stepBall(dt);
+  }
+
+  // ---------- drawing ----------
+  function drawScene() {
+    // arena wall
+    var g = ctx.createLinearGradient(0, 0, 0, FLOOR_Y);
+    g.addColorStop(0, "#081726");
+    g.addColorStop(0.65, "#0c2236");
+    g.addColorStop(1, "#10304a");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, FLOOR_Y);
+
+    // faint wall panels
+    ctx.strokeStyle = "rgba(255,255,255,0.045)";
+    ctx.lineWidth = 2;
+    for (var px = 60; px < W; px += 60) {
+      ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, FLOOR_Y); ctx.stroke();
+    }
+    // spotlight wash over the court
+    var rg = ctx.createRadialGradient(300, 60, 40, 300, 300, 430);
+    rg.addColorStop(0, "rgba(255,226,170,0.14)");
+    rg.addColorStop(1, "rgba(255,226,170,0)");
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, W, FLOOR_Y);
+
+    // floor
+    var fg = ctx.createLinearGradient(0, FLOOR_Y, 0, H);
+    fg.addColorStop(0, "#9c5a24");
+    fg.addColorStop(1, "#63350f");
+    ctx.fillStyle = fg;
+    ctx.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
+    ctx.fillStyle = "rgba(28,92,158,0.78)"; // painted key under the hoop
+    ctx.fillRect(316, FLOOR_Y, 164, H - FLOOR_Y);
+    ctx.strokeStyle = "rgba(0,0,0,0.22)";
+    ctx.lineWidth = 2;
+    for (var fx = 24; fx < W; fx += 48) {
+      ctx.beginPath(); ctx.moveTo(fx, FLOOR_Y); ctx.lineTo(fx - 10, H); ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.fillRect(0, FLOOR_Y - 2, W, 3);
+    ctx.strokeStyle = "rgba(255,255,255,0.5)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(316, FLOOR_Y); ctx.lineTo(316, H); ctx.stroke();
+
+    drawHoopBack();
+  }
+
+  function drawHoopBack() {
+    var dy = hoopDy;
+    // pole + base + arm
+    ctx.fillStyle = "#173a5c";
+    ctx.fillRect(428, 138 + dy * 0.35, 16, FLOOR_Y - 138 - dy * 0.35);
+    ctx.fillStyle = "#0f2c47";
+    ctx.beginPath();
+    ctx.moveTo(404, FLOOR_Y); ctx.lineTo(468, FLOOR_Y);
+    ctx.lineTo(456, FLOOR_Y - 26); ctx.lineTo(416, FLOOR_Y - 26);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#2b4d70";
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.moveTo(BOARD_X + BOARD_W, 126 + dy);
+    ctx.lineTo(436, 150 + dy * 0.35);
+    ctx.stroke();
+
+    // backboard
+    ctx.fillStyle = "#e9eff4";
+    ctx.fillRect(BOARD_X, BOARD_TOP + dy, BOARD_W, BOARD_H);
+    ctx.fillStyle = "#c7d3dd";
+    ctx.fillRect(BOARD_X + BOARD_W - 4, BOARD_TOP + dy, 4, BOARD_H);
+    ctx.strokeStyle = "#e4572e";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(BOARD_X + 1.5, BOARD_TOP + dy + 1.5, BOARD_W - 3, BOARD_H - 3);
+    ctx.fillStyle = "#e4572e";
+    ctx.fillRect(BOARD_X, RIM_Y + dy - 16, 5, 26); // target mark above rim
+
+    drawNet(1);
+    // rim
+    ctx.strokeStyle = "#f26a1b";
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(RIM_TIP_X, RIM_Y + dy);
+    ctx.lineTo(BOARD_X + 2, RIM_Y + dy);
+    ctx.stroke();
+    ctx.fillStyle = "#f26a1b";
+    ctx.beginPath(); ctx.arc(RIM_TIP_X, RIM_Y + dy, 5.5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  function drawNet(alpha) {
+    var dy = hoopDy;
+    var topY = RIM_Y + dy + 4;
+    var botY = topY + 52 + netAnim * 16;
+    var sway = netSway + Math.sin(now * 9) * netAnim * 4;
+    var topL = RIM_TIP_X + 7, topR = BOARD_X - 5;
+    var botL = RIM_CENTER_X - 17 + sway, botR = RIM_CENTER_X + 17 + sway;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = "rgba(245,248,250,0.92)";
+    ctx.lineWidth = 2.4;
+    var cols = 5, i, t;
+    for (i = 0; i <= cols; i++) {
+      t = i / cols;
+      var tx = topL + (topR - topL) * t;
+      var bx = botL + (botR - botL) * t;
+      ctx.beginPath(); ctx.moveTo(tx, topY); ctx.lineTo(bx, botY); ctx.stroke();
+      // diagonals
+      var t2 = Math.min(1, (i + 1) / cols);
+      var bx2 = botL + (botR - botL) * t2;
+      ctx.beginPath(); ctx.moveTo(tx, topY); ctx.lineTo(bx2, botY); ctx.stroke();
+      var t0 = Math.max(0, (i - 1) / cols);
+      var bx0 = botL + (botR - botL) * t0;
+      ctx.beginPath(); ctx.moveTo(tx, topY); ctx.lineTo(bx0, botY); ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(botL, botY); ctx.quadraticCurveTo(RIM_CENTER_X + sway, botY + 7, botR, botY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBall() {
+    // fire trail on a streak
+    for (var i = 0; i < trail.length; i++) {
+      var tr = trail[i], k = 1 - tr.t / 0.32;
+      ctx.fillStyle = "rgba(255," + (110 + (90 * k) | 0) + ",20," + (0.32 * k) + ")";
+      ctx.beginPath();
+      ctx.arc(tr.x, tr.y, BALL_R * 0.85 * k, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // shadow
+    var hgt = Math.max(0, FLOOR_Y - BALL_R - ball.y);
+    var shScale = Math.max(0.35, 1 - hgt / 520);
+    ctx.fillStyle = "rgba(0,0,0," + (0.34 * shScale) + ")";
+    ctx.beginPath();
+    ctx.ellipse(ball.x, FLOOR_Y + 7, BALL_R * 1.05 * shScale, 6 * shScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    var scale = ball.spawnT < 1 ? (0.4 + 0.6 * ball.spawnT) : 1;
+    var r = BALL_R * scale;
+    var onFire = streak >= 3 && mode === "playing";
+    ctx.save();
+    ctx.translate(ball.x, ball.y);
+    if (onFire) {
+      ctx.shadowColor = "rgba(255,120,20,0.9)";
+      ctx.shadowBlur = 26;
+    }
+    var bg = ctx.createRadialGradient(-r * 0.35, -r * 0.4, r * 0.2, 0, 0, r * 1.15);
+    bg.addColorStop(0, "#ffb066");
+    bg.addColorStop(0.55, "#f4761f");
+    bg.addColorStop(1, "#c74e0c");
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    // seams
+    ctx.save();
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.clip();
+    ctx.rotate(ball.angle);
+    ctx.strokeStyle = "rgba(70,26,4,0.85)";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(0, r); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(-r * 1.05, 0, r * 0.62, r * 1.02, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(r * 1.05, 0, r * 0.62, r * 1.02, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = "rgba(70,26,4,0.55)";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, r - 1, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
+  function aimVelocity() {
+    if (kbAim) {
+      var a = kbAngle * Math.PI / 180;
+      return { vx: Math.cos(a) * kbPower, vy: -Math.sin(a) * kbPower };
+    }
+    if (!aiming || !aimStart || !aimCur) return null;
+    var dx = aimCur.x - aimStart.x, dy = aimCur.y - aimStart.y;
+    if (dy > -16) return null;
+    var vx = dx * 3.4, vy = dy * 4.6;
+    var sp = Math.sqrt(vx * vx + vy * vy);
+    if (sp > 1250) { vx *= 1250 / sp; vy *= 1250 / sp; }
+    return { vx: vx, vy: vy };
+  }
+
+  function drawTrajectory() {
+    if (mode !== "playing" || ball.state !== "ready" || timeUp) return;
+    var v = aimVelocity();
+    if (!v || v.vy > -240) return;
+    var x = ball.x, y = ball.y, vx = v.vx, vy = v.vy;
+    var step = 0.06, dots = 5;
+    for (var i = 0; i < dots; i++) {
+      vy += GRAV * step;
+      x += vx * step; y += vy * step;
+      if (y > FLOOR_Y - 6 || x > W - 8 || x < 8) break;
+      var k = 1 - i / dots;
+      ctx.fillStyle = "rgba(255,255,255," + (0.16 + 0.55 * k) + ")";
+      ctx.beginPath();
+      ctx.arc(x, y, 2 + 3.2 * k, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawHud() {
+    if (mode === "title") return;
+    ctx.textBaseline = "middle";
+    // score: small bare number, left side
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 34px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(String(score), 46, 82);
+    // streak dots under the score
+    if (streak >= 2 && mode === "playing") {
+      var n = Math.min(streak, 6);
+      for (var i = 0; i < n; i++) {
+        ctx.fillStyle = streak >= 3 ? "#ff8a1e" : "rgba(255,255,255,0.75)";
+        ctx.beginPath();
+        ctx.arc(54 + i * 15, 110, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // timer: centred just below the camera
+    if (mode === "playing" || mode === "paused") {
+      var urgent = timer <= 5.05 && !timeUp;
+      ctx.fillStyle = urgent ? "#ff5a4e" : "rgba(255,255,255,0.92)";
+      ctx.font = "800 25px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(String(Math.ceil(timer)), 240, 84);
+    }
+  }
+
+  function drawOverlays() {
+    ctx.textBaseline = "middle";
+    var pulse = 0.62 + 0.38 * Math.sin(now * 3.6);
+    if (mode === "title") {
+      ctx.fillStyle = "rgba(3,10,18,0.34)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "italic 900 66px system-ui, sans-serif";
+      ctx.fillText("HOOPS", 48, 196);
+      ctx.fillStyle = "#ffb03a";
+      ctx.font = "800 19px system-ui, sans-serif";
+      ctx.fillText("FLICK TO SHOOT", 52, 242);
+      ctx.fillStyle = "rgba(255,255,255," + pulse + ")";
+      ctx.font = "700 17px system-ui, sans-serif";
+      ctx.fillText("TAP TO START", 52, 282);
+      if (best > 0) {
+        ctx.fillStyle = "rgba(255,255,255,0.65)";
+        ctx.font = "700 15px system-ui, sans-serif";
+        ctx.fillText("BEST " + best, 52, 314);
+      }
+    } else if (mode === "over") {
+      ctx.fillStyle = "rgba(3,10,18,0.52)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "900 92px system-ui, sans-serif";
+      ctx.fillText(String(score), 240, 208);
+      ctx.fillStyle = "#ffb03a";
+      ctx.font = "800 18px system-ui, sans-serif";
+      ctx.fillText("BEST " + best, 240, 272);
+      ctx.fillStyle = "rgba(255,255,255," + pulse + ")";
+      ctx.font = "700 16px system-ui, sans-serif";
+      ctx.fillText("TAP TO PLAY AGAIN", 240, 318);
+    } else if (mode === "paused") {
+      ctx.fillStyle = "rgba(3,10,18,0.5)";
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(222, 196, 13, 52);
+      ctx.fillRect(246, 196, 13, 52);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(255,255,255," + pulse + ")";
+      ctx.font = "700 16px system-ui, sans-serif";
+      ctx.fillText("TAP TO RESUME", 240, 292);
+    }
+  }
+
+  function draw() {
+    drawScene();
+    // shooting spot marker
+    if (ball.state === "ready" && mode === "playing") {
+      var pr = 30 + Math.sin(now * 4) * 3;
+      ctx.strokeStyle = "rgba(255,255,255,0.4)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(ball.spotX, FLOOR_Y + 8, pr, 7, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    drawTrajectory();
+    drawBall();
+    if (ball.state === "scored") drawNet(0.4); // front strands over the ball
+    // particles
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      ctx.globalAlpha = Math.max(0, 1 - p.t / p.life);
+      ctx.fillStyle = p.c;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    drawHud();
+    drawOverlays();
+  }
+
+  // ---------- input ----------
+  function toLocal(e) {
+    var rect = frame.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) / rect.width * 480,
+      y: (e.clientY - rect.top) / rect.height * 480
+    };
+  }
+
+  frame.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    ensureAudio();
+    if (mode === "title" || mode === "over") {
+      startGame();
+      consumeTap = true;
+      return;
+    }
+    if (mode === "paused") {
+      mode = "playing";
+      consumeTap = true;
+      return;
+    }
+    if (ball.state !== "ready" || timeUp) return;
+    var p = toLocal(e);
+    aiming = true;
+    kbAim = false;
+    aimStart = p; aimCur = p;
+    aimSamples = [{ x: p.x, y: p.y, t: performance.now() }];
+    try { frame.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+
+  frame.addEventListener("pointermove", function (e) {
+    if (!aiming) return;
+    e.preventDefault();
+    var p = toLocal(e);
+    aimCur = p;
+    aimSamples.push({ x: p.x, y: p.y, t: performance.now() });
+    while (aimSamples.length > 2 && performance.now() - aimSamples[0].t > 140) aimSamples.shift();
+  });
+
+  function releaseAim(e) {
+    if (consumeTap) { consumeTap = false; return; }
+    if (!aiming) return;
+    aiming = false;
+    var p = toLocal(e);
+    aimCur = p;
+    // drag-distance velocity (aimed, shows trajectory)
+    var vDrag = aimVelocityFrom(aimStart, p);
+    // flick velocity from the last ~100ms of movement
+    var vFlick = null;
+    var tNow = performance.now();
+    var first = null;
+    for (var i = aimSamples.length - 1; i >= 0; i--) {
+      if (tNow - aimSamples[i].t <= 110) first = aimSamples[i];
+      else break;
+    }
+    if (first && tNow - first.t > 24) {
+      var dtS = (tNow - first.t) / 1000;
+      var fvx = (p.x - first.x) / dtS * 0.55;
+      var fvy = (p.y - first.y) / dtS * 0.74;
+      var fsp = Math.sqrt(fvx * fvx + fvy * fvy);
+      if (fsp > 1300) { fvx *= 1300 / fsp; fvy *= 1300 / fsp; }
+      vFlick = { vx: fvx, vy: fvy };
+    }
+    var v = null;
+    var dragOk = vDrag && vDrag.vy < -240;
+    var flickOk = vFlick && vFlick.vy < -240;
+    if (dragOk && flickOk) {
+      var ds = vDrag.vx * vDrag.vx + vDrag.vy * vDrag.vy;
+      var fs = vFlick.vx * vFlick.vx + vFlick.vy * vFlick.vy;
+      v = fs > ds ? vFlick : vDrag;
+    } else if (dragOk) v = vDrag;
+    else if (flickOk) v = vFlick;
+    if (!v) return; // too soft: ball stays put
+    v.vx = Math.max(-520, Math.min(780, v.vx));
+    v.vy = Math.max(-1280, Math.min(-260, v.vy));
+    shoot(v.vx, v.vy);
+  }
+
+  function aimVelocityFrom(start, cur) {
+    if (!start || !cur) return null;
+    var dx = cur.x - start.x, dy = cur.y - start.y;
+    if (dy > -16) return null;
+    var vx = dx * 3.4, vy = dy * 4.6;
+    var sp = Math.sqrt(vx * vx + vy * vy);
+    if (sp > 1250) { vx *= 1250 / sp; vy *= 1250 / sp; }
+    return { vx: vx, vy: vy };
+  }
+
+  frame.addEventListener("pointerup", function (e) { e.preventDefault(); releaseAim(e); });
+  frame.addEventListener("pointercancel", function () { aiming = false; consumeTap = false; });
+  frame.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "m" || e.key === "M") { muteBtn.click(); return; }
+    if (e.key === " ") {
+      e.preventDefault();
+      ensureAudio();
+      if (mode === "title" || mode === "over") { startGame(); return; }
+      if (mode === "paused") { mode = "playing"; return; }
+      if (ball.state === "ready" && !timeUp) {
+        var v = aimVelocity();
+        if (!kbAim) { kbAim = true; v = aimVelocity(); }
+        if (v) shoot(v.vx, v.vy);
+      }
+      return;
+    }
+    if (mode === "playing" && ball.state === "ready") {
+      if (e.key === "ArrowLeft") { kbAim = true; kbAngle = Math.min(85, kbAngle + 1.5); e.preventDefault(); }
+      if (e.key === "ArrowRight") { kbAim = true; kbAngle = Math.max(35, kbAngle - 1.5); e.preventDefault(); }
+      if (e.key === "ArrowUp") { kbAim = true; kbPower = Math.min(1250, kbPower + 25); e.preventDefault(); }
+      if (e.key === "ArrowDown") { kbAim = true; kbPower = Math.max(420, kbPower - 25); e.preventDefault(); }
+    }
+    if ((e.key === "p" || e.key === "P") && mode === "playing") mode = "paused";
+    else if ((e.key === "p" || e.key === "P") && mode === "paused") mode = "playing";
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && mode === "playing") mode = "paused";
+  });
+
+  // ---------- loop ----------
+  var lastTs = performance.now();
+  function loop(ts) {
+    var dt = Math.min(0.033, (ts - lastTs) / 1000);
+    lastTs = ts;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // small handle for automated checks
+  window.__hoops = {
+    start: startGame,
+    shoot: shoot,
+    state: function () {
+      return {
+        mode: mode, score: score, best: best, makes: makes,
+        attempts: attempts, streak: streak, timer: timer,
+        ballState: ball.state, ballX: ball.x, ballY: ball.y, hoopDy: hoopDy
+      };
+    }
+  };
+})();
+</script>
+</body>
+</html>
