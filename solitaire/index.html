@@ -390,7 +390,7 @@
   var selection = null;      /* {zone:'waste'|'foundation'|'tableau', pile, index} */
   var history = [];
   var hintLocs = null;       /* {from:{...}, to:{...}} */
-  var hintTimer = null, msgTimer = null;
+  var hintTimer = null, msgTimer = null, animTimer = null;
   var lastMoved = {}, lastFlipped = -1, dealing = false;
   var lastTap = { key: "", time: 0 };
   var autoTimer = null;
@@ -1018,7 +1018,15 @@
     hintOverlay.classList.remove("show");
     if (hintLocs) {
       if (hintTimer) clearTimeout(hintTimer);
-      hintTimer = setTimeout(function () { hintLocs = null; render(); }, 4500);
+      hintTimer = setTimeout(function () {
+        hintLocs = null;
+        /* Remove only the pulse. A full re-render here would rebuild
+           every card node and replay the pop/flip animation on
+           previously moved cards. */
+        board.querySelectorAll(".hint").forEach(function (el) {
+          el.classList.remove("hint");
+        });
+      }, 4500);
     }
   }
   hintOverlay.addEventListener("pointerdown", function (e) {
@@ -1217,6 +1225,18 @@
     var autoBtn = document.getElementById("autoBtn");
     autoBtn.classList.toggle("show", autoEligible() || !!autoTimer);
     autoBtn.innerHTML = autoTimer ? "STOP" : "AUTO &#9654;";
+
+    /* pop/flip are one-shot: once they've played, forget them so a later
+       re-render doesn't reapply the classes to fresh card nodes and
+       replay the turn animation. Clearing the flags doesn't touch the
+       live DOM, so the running animation still finishes. 400ms is just
+       past the longest of the two (.3s flip). */
+    if (animTimer) clearTimeout(animTimer);
+    if (lastFlipped >= 0 || Object.keys(lastMoved).length) {
+      animTimer = setTimeout(function () {
+        lastMoved = {}; lastFlipped = -1;
+      }, 400);
+    }
   }
 
   function shakeEl(zone, pile, index) {
