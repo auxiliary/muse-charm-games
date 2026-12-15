@@ -66,7 +66,7 @@
   <body>
     <main id="stage">
       <canvas id="game" width="480" height="480" tabindex="0"
-        aria-label="Galactic Shooter game. Drag to move the spaceship left and right. It fires constantly. Catch R power-ups for rapid fire, S power-ups for more parallel shots, and heart power-ups for an extra life. Tap the speaker button at the top right to mute or unmute the sound."></canvas>
+        aria-label="Galactic Shooter game. Drag to move the spaceship left and right. It fires constantly. Catch R power-ups for rapid fire, S power-ups for more parallel shots, and heart power-ups for an extra life. Weapon power fades a little each wave, and weapon capsules drop less often the stronger you are. Tap the speaker button at the top right to mute or unmute the sound."></canvas>
     </main>
 
     <script>
@@ -246,7 +246,8 @@
         life: function () { [784, 988, 1175, 1568].forEach(function (f, i) { tone(f, 0, 0.13, "square", 0.09, i * 0.09); }); },
         start: function () { tone(440, 0, 0.1, "square", 0.09); tone(660, 0, 0.1, "square", 0.09, 0.1); tone(880, 0, 0.18, "square", 0.1, 0.2); },
         clear: function () { [523, 659, 784, 1046].forEach(function (f, i) { tone(f, 0, 0.14, "square", 0.09, i * 0.11); }); },
-        over: function () { [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0, 0.22, "triangle", 0.12, i * 0.2); }); }
+        over: function () { [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0, 0.22, "triangle", 0.12, i * 0.2); }); },
+        warn: function () { tone(233, 0, 0.2, "square", 0.09); tone(233, 0, 0.2, "square", 0.09, 0.3); tone(175, 0, 0.34, "square", 0.09, 0.6); }
       };
       function buzz(ms) {
         try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
@@ -255,10 +256,13 @@
       /* ---------- game state ---------- */
       var SHIP_Y = 398;
       var RAPID_MS = [270, 210, 160, 120, 90];
-      /* Drop tuning: weapon capsules are a slow build across many waves,
-         hearts are a steady safety net (likelier still when lives are low),
-         and each has a pity counter so a long dry spell always ends. */
-      var WEAPON_DROP_CHANCE = 0.06, WEAPON_PITY_KILLS = 18;
+      /* Drop tuning: weapon capsules get scarcer the stronger you already
+         are (indexed by combined RAPID+SHOTS level, 0-8), so a powered-up
+         ship can't snowball on ever-more drops; the pity counter stretches
+         with power too. Hearts are untouched: a steady safety net, likelier
+         still when lives are low, with their own pity counter. */
+      var WEAPON_DROP_BY_POWER = [0.060, 0.060, 0.058, 0.055, 0.050, 0.044, 0.037, 0.029, 0.020];
+      var WEAPON_PITY_BY_POWER = [18, 18, 18, 19, 20, 22, 25, 28, 32];
       var LIFE_DROP_CHANCE = 0.035, LIFE_PITY_KILLS = 36, BOSS_LIFE_CHANCE = 0.6;
       var EXTRA_SHIP_EVERY = 15000;
       var SHOT_OFFSETS = [[0], [-11, 11], [-15, 0, 15], [-19, -6, 6, 19], [-23, -11, 0, 11, 23]];
@@ -278,6 +282,8 @@
       var formation = "grid", waveT = 0, banner = null, clearTimer = 0;
       var fireTimer = 0, enemyTimer = 1, diveTimer = 7, spawnTimer = 0;
       var killsSinceDrop = 0, killsSinceLife = 0;
+      var pendingWave = 2, warnPending = false, warnTimer = 0;
+      var decayMarks = []; // recently faded pips, flashed in the HUD
       var shake = 0, time = 0, overAt = 0, nextExtraAt = EXTRA_SHIP_EVERY;
       var dragging = false, dragOffset = 0;
       var keys = {};
@@ -330,6 +336,8 @@
         wave = n;
         waveT = 0;
         clearTimer = 0;
+        warnPending = false;
+        warnTimer = 0;
         ebullets = [];
         enemyTimer = 1.4;
         diveTimer = rand(6, 9);
@@ -445,6 +453,7 @@
         shipX = 240; shipTargetX = 240; invuln = 0;
         bullets = []; ebullets = []; powerups = []; particles = []; popups = [];
         killsSinceDrop = 0; killsSinceLife = 0; nextExtraAt = EXTRA_SHIP_EVERY; paused = false;
+        decayMarks = []; warnPending = false; warnTimer = 0; pendingWave = 2;
         state = "playing";
         spawnWave(1);
         sfx.start();
@@ -474,6 +483,40 @@
         }
         if (type === "life") killsSinceLife = 0;
         powerups.push({ x: x, y: y, type: type, t: 0, vx: rand(-24, 24) });
+      }
+
+      function powerTier() { return rapidLv + shotsLv; }
+      function weaponDropChance() { return WEAPON_DROP_BY_POWER[powerTier()]; }
+      function weaponPityKills() { return WEAPON_PITY_BY_POWER[powerTier()]; }
+
+      /* Between-wave decay: clearing a wave sheds one upgrade level from
+         the stronger track (two after a Mothership), so power must be
+         re-earned instead of compounding. It never takes combined power
+         below 2, so the early build still sticks. The lost pip flashes
+         red in the HUD; capsules still falling can be caught to win it
+         back. No decay during the Mothership warning beat. */
+      function applyWaveDecay(count) {
+        for (var i = 0; i < count; i++) {
+          if (powerTier() <= 2) break;
+          if (shotsLv >= rapidLv && shotsLv > 0) {
+            shotsLv--;
+            decayMarks.push({ track: "shots", idx: shotsLv, t: 0 });
+          } else if (rapidLv > 0) {
+            rapidLv--;
+            decayMarks.push({ track: "rapid", idx: rapidLv, t: 0 });
+          }
+        }
+      }
+
+      function onWaveClear(withBonus) {
+        var bonus = withBonus ? 250 + wave * 50 : 0;
+        if (bonus) score += bonus;
+        applyWaveDecay(wave % 5 === 0 ? 2 : 1);
+        pendingWave = wave + 1;
+        warnPending = pendingWave % 5 === 0;
+        clearTimer = 1.7;
+        banner = { title: "WAVE CLEAR!", sub: bonus ? "BONUS +" + bonus : "", t: 0, dur: 1.7 };
+        sfx.clear();
       }
 
       function lifeDropChance() {
@@ -506,7 +549,7 @@
                    (Math.random() < lifeDropChance() || killsSinceLife >= LIFE_PITY_KILLS)) {
           /* an extra life flies out of the wreckage */
           dropPowerup(a.x, a.y, "life");
-        } else if (Math.random() < WEAPON_DROP_CHANCE || killsSinceDrop >= WEAPON_PITY_KILLS) {
+        } else if (Math.random() < weaponDropChance() || killsSinceDrop >= weaponPityKills()) {
           dropPowerup(a.x, a.y);
           killsSinceDrop = 0;
         }
@@ -514,13 +557,8 @@
           nextExtraAt += EXTRA_SHIP_EVERY;
           if (lives < 5) { lives++; addPopup(shipX, SHIP_Y - 46, "EXTRA SHIP!", "#39ff6a"); }
         }
-        if (aliens.length === 0 && state === "playing") {
-          var bonus = 250 + wave * 50;
-          score += bonus;
-          clearTimer = 1.7;
-          banner = { title: "WAVE CLEAR!", sub: "BONUS +" + bonus, t: 0, dur: 1.7 };
-          sfx.clear();
-        }
+        if (aliens.length === 0 && state === "playing" && clearTimer <= 0 && warnTimer <= 0)
+          onWaveClear(true);
       }
 
       function hitPlayer() {
@@ -565,7 +603,7 @@
 
         for (var i = 0; i < stars.length; i++) {
           var st = stars[i];
-          st.y += st.v * dt * (state === "playing" ? 1.7 : 1);
+          st.y += st.v * dt * (warnTimer > 0 ? 5 : (state === "playing" ? 1.7 : 1));
           if (st.y > H + 4) { st.y = -4; st.x = Math.random() * W; }
         }
         for (i = 0; i < nebulae.length; i++) {
@@ -582,6 +620,10 @@
           if (popups[i].t > 1.15) popups.splice(i, 1);
         }
         if (banner) { banner.t += dt; if (banner.t >= banner.dur) banner = null; }
+        for (i = decayMarks.length - 1; i >= 0; i--) {
+          decayMarks[i].t += dt;
+          if (decayMarks[i].t > 1.6) decayMarks.splice(i, 1);
+        }
         if (shake > 0) shake = Math.max(0, shake - dt * 26);
 
         if (state !== "playing" || paused) return;
@@ -615,10 +657,21 @@
           if (bullets[i].y < -18) bullets.splice(i, 1);
         }
 
-        /* wave clear -> next wave */
+        /* wave clear -> (Mothership warning beat) -> next wave */
         if (clearTimer > 0) {
           clearTimer -= dt;
-          if (clearTimer <= 0) spawnWave(wave + 1);
+          if (clearTimer <= 0) {
+            if (warnPending) {
+              warnPending = false;
+              warnTimer = 1.8;
+              banner = { title: "MOTHERSHIP INCOMING", sub: "", t: 0, dur: 1.8,
+                         size: 13, color: "#ff5252", blink: true };
+              sfx.warn();
+            } else spawnWave(pendingWave);
+          }
+        } else if (warnTimer > 0) {
+          warnTimer -= dt;
+          if (warnTimer <= 0) spawnWave(pendingWave);
         }
 
         /* aliens */
@@ -727,10 +780,8 @@
             explode(aa.x, aa.y, ALIENS[aa.kind].color, 18);
             if (aa.kind !== "mothership") aliens.splice(i, 1);
             hitPlayer();
-            if (aliens.length === 0 && state === "playing" && clearTimer <= 0) {
-              clearTimer = 1.7;
-              banner = { title: "WAVE CLEAR!", sub: "", t: 0, dur: 1.7 };
-            }
+            if (aliens.length === 0 && state === "playing" && clearTimer <= 0 && warnTimer <= 0)
+              onWaveClear(false);
           }
         }
 
@@ -825,8 +876,8 @@
         for (var i = 0; i < shown; i++)
           drawSprite(SHIP, SHIP_PAL, 240 + (i - (shown - 1) / 2) * 30, 74, 2);
         /* upgrade pips, bottom corners */
-        drawPips(56, 426, "RAPID", rapidLv, "#ff8a2a", "left");
-        drawPips(424, 426, "SHOTS", shotsLv, "#29d8ff", "right");
+        drawPips(56, 426, "RAPID", rapidLv, "#ff8a2a", "left", "rapid");
+        drawPips(424, 426, "SHOTS", shotsLv, "#29d8ff", "right", "shots");
       }
 
       /* visible mute button, top-right under WAVE; shown in every state so
@@ -870,12 +921,25 @@
         return p.x >= b.x - pad && p.x <= b.x + b.w + pad &&
                p.y >= b.y - pad && p.y <= b.y + b.h + pad;
       }
-      function drawPips(x, y, label, lv, color, align) {
+      function drawPips(x, y, label, lv, color, align, track) {
         text(label, x, y, 8, "#8fd8ff", align);
         var startX = align === "left" ? x + 52 : x - 52 - 4 * 13;
         for (var i = 0; i < 4; i++) {
           ctx.fillStyle = i < lv ? color : "rgba(90,110,160,.4)";
           ctx.fillRect(startX + i * 13, y - 4, 9, 8);
+          /* a just-faded level flashes a red X over its pip slot */
+          for (var m = 0; m < decayMarks.length; m++) {
+            var mark = decayMarks[m];
+            if (mark.track === track && mark.idx === i && Math.floor(mark.t * 6) % 2 === 0) {
+              var px = startX + i * 13;
+              ctx.strokeStyle = "#ff5252";
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(px - 1, y - 6); ctx.lineTo(px + 10, y + 6);
+              ctx.moveTo(px + 10, y - 6); ctx.lineTo(px - 1, y + 6);
+              ctx.stroke();
+            }
+          }
         }
       }
 
@@ -992,8 +1056,9 @@
           drawHUD();
           if (banner && state === "playing") {
             var aIn = Math.min(1, banner.t / 0.18);
+            if (banner.blink && Math.floor(banner.t * 4) % 2 === 1) aIn *= 0.3;
             ctx.globalAlpha = aIn;
-            text(banner.title, 240, 238, 24, "#ffd23f");
+            text(banner.title, 240, 238, banner.size || 24, banner.color || "#ffd23f");
             if (banner.sub) text(banner.sub, 240, 272, 11, "#8fd8ff");
             ctx.globalAlpha = 1;
           }
@@ -1108,6 +1173,15 @@
         get powerups() { return powerups.map(function (p) { return p.type; }); },
         get killsSinceDrop() { return killsSinceDrop; },
         get killsSinceLife() { return killsSinceLife; },
+        get powerTier() { return powerTier(); },
+        get weaponDropChance() { return weaponDropChance(); },
+        get weaponPityKills() { return weaponPityKills(); },
+        get warnTimer() { return warnTimer; },
+        get bannerTitle() { return banner ? banner.title : ""; },
+        setPower: function (r, s) { rapidLv = clamp(r, 0, 4); shotsLv = clamp(s, 0, 4); },
+        killAllAliens: function () {
+          while (aliens.length) killAlien(aliens[aliens.length - 1], aliens.length - 1);
+        },
         start: function () { initAudio(); startGame(); },
         dropPowerup: function (type) { dropPowerup(shipX, SHIP_Y - 90, type); },
         jumpToWave: function (n) { if (state !== "playing") startGame(); aliens = []; bullets = []; spawnWave(n); }

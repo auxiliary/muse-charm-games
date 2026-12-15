@@ -8,7 +8,7 @@ Open `index.html` in a browser, or run it as a Muse space on the Charm. The game
 
 - Your spaceship **fires constantly**. Drag left / right to move it. Mouse and arrow keys work too.
 - Alien swarms swoop in wave after wave in seven formations: Invader Block, V-Formation, Diamond, Serpent Streams, Orbit Ring, Star Wings, and Checker Swarm.
-- A Mothership boss appears every fifth wave. Watch for diving aliens and enemy fire.
+- A Mothership boss appears every fifth wave, with a short "MOTHERSHIP INCOMING" warning beat first. Watch for diving aliens and enemy fire.
 - Catch falling power-ups:
   - **R capsules** — faster shooting (RAPID)
   - **S capsules** — extra parallel shots, up to five
@@ -18,7 +18,8 @@ Open `index.html` in a browser, or run it as a Muse space on the Charm. The game
 
 ## Balance notes
 
-- Weapon capsules are deliberately scarce (about 6% per alien, guaranteed after 18 kills without one), so upgrades build gradually instead of maxing out early.
+- Weapon capsules drop less often the stronger you are, to break the snowball loop: 6.0% per alien at low combined RAPID+SHOTS power, down to 2.0% at max power, with the pity guarantee stretching from 18 to 32 kills.
+- Clearing a wave sheds one upgrade level from your stronger track (two after a Mothership, never below combined power 2; the lost HUD pip flashes a red X). No decay during the Mothership warning beat.
 - Hearts are more reachable when you're hurt: the drop chance rises as your lives fall, boss escorts drop them at double rate, one is guaranteed after 36 kills without one, and the Mothership usually drops a heart — always, if you finish it on two lives or fewer.
 - Death costs one upgrade level, not both, so boss fights don't spiral.
 
