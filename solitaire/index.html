@@ -208,6 +208,48 @@
   .pbtn svg { width: 17px; height: 17px; flex: none; }
   #autoBtn { font-size: 18px; padding: 3px 10px 1px; min-height: 32px; }
 
+  /* hint overlay: tap anywhere on it to dismiss */
+  #hintOverlay {
+    position: absolute; inset: 0; z-index: 45; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(4,26,18,.55);
+    padding: 70px 56px;
+    cursor: pointer; touch-action: none;
+  }
+  #hintOverlay.show { display: flex; }
+  #hintOverlay:focus-visible { outline: 3px solid #ffd94d; outline-offset: -6px; }
+  #hintBox {
+    width: 100%; max-width: 332px;
+    background: linear-gradient(165deg, #0e4d33 0%, #0a3d2a 100%);
+    border: 4px solid #ffd94d;
+    clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+    box-shadow: 0 10px 0 rgba(0,0,0,.45), inset 0 0 0 3px rgba(0,0,0,.35);
+    padding: 20px 22px 14px;
+    text-align: center;
+    animation: pop .22s steps(3);
+  }
+  #hintBox .hintLabel {
+    font-family: "Press Start 2P", monospace; font-size: 10px;
+    color: rgba(244,236,210,.75); letter-spacing: 2px;
+    text-shadow: 2px 2px 0 rgba(0,0,0,.45);
+  }
+  #hintMain {
+    font-size: 44px; line-height: 1.08; color: #ffd94d;
+    text-shadow: 3px 3px 0 rgba(0,0,0,.5);
+    margin-top: 8px; overflow-wrap: break-word;
+  }
+  #hintMain .redSuit { color: #ff8091; }
+  #hintSub {
+    font-size: 27px; line-height: 1.1; color: #f4ecd2;
+    text-shadow: 2px 2px 0 rgba(0,0,0,.5);
+    margin-top: 4px; overflow-wrap: break-word;
+  }
+  #hintSub:empty { display: none; }
+  #hintBox .hintDismiss {
+    font-size: 18px; line-height: 1; color: rgba(207,232,210,.72);
+    margin-top: 14px;
+  }
+
   /* drag ghost */
   #ghost { position: absolute; z-index: 40; pointer-events: none; }
   #ghost .card { position: absolute; left: 0; }
@@ -231,7 +273,7 @@
   @keyframes fall { to { transform: translateY(520px) rotate(560deg); } }
 
   @media (prefers-reduced-motion: reduce) {
-    .card.pop, .card.flip, .card.deal, .confetti { animation: none !important; }
+    .card.pop, .card.flip, .card.deal, .confetti, #hintBox { animation: none !important; }
     .slot.hint, .card.hint { animation: none; filter: drop-shadow(0 0 7px rgba(255,217,77,.95)); }
   }
 </style>
@@ -263,6 +305,14 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="square"><path d="M4 9 v6 h4 l6 5 V4 L8 9 H4z" fill="currentColor" stroke="none"/><path id="muteWaves" d="M17 9 a4.5 4.5 0 0 1 0 6 M19.5 6.5 a8 8 0 0 1 0 11"/><path id="muteSlash" d="M16 9 l6 6 M22 9 l-6 6" style="display:none"/></svg><span id="muteLabel">MUTE</span>
       </button>
     </div>
+    <div id="hintOverlay" role="button" tabindex="0" aria-label="Hint. Tap to dismiss.">
+      <div id="hintBox" aria-live="polite">
+        <div class="hintLabel">HINT</div>
+        <div id="hintMain"></div>
+        <div id="hintSub"></div>
+        <div class="hintDismiss">tap to dismiss</div>
+      </div>
+    </div>
     <div id="win" role="dialog" aria-label="You win">
       <div class="trophy" aria-hidden="true">&#127942;</div>
       <h1>YOU WIN!</h1>
@@ -289,6 +339,9 @@
   var frame = document.getElementById("frame");
   var board = document.getElementById("board");
   var msgEl = document.getElementById("msg");
+  var hintOverlay = document.getElementById("hintOverlay");
+  var hintMainEl = document.getElementById("hintMain");
+  var hintSubEl = document.getElementById("hintSub");
 
   /* ---------- fit frame to viewport ---------- */
   function fit() {
@@ -408,6 +461,8 @@
     stopAuto();
     state = deal(seed);
     selection = null; history = []; hintLocs = null;
+    hideHintOverlay();
+    resetHintMemory();
     lastMoved = {}; lastFlipped = -1; dealing = true;
     confirmNewUntil = 0;
     document.getElementById("newLabel").textContent = "NEW";
@@ -440,6 +495,7 @@
     state.redeals = s.redeals; state.won = s.won;
     state.startedAt = startedAt; state.elapsedBase = elapsedBase;
     selection = null; hintLocs = null; lastMoved = {}; lastFlipped = -1;
+    hideHintOverlay();
     document.getElementById("win").classList.remove("show");
     clearConfetti();
     sfx.flip();
@@ -579,95 +635,420 @@
     }
   }
 
-  /* ---------- hint ---------- */
+  /* ---------- hint ----------
+     Search ahead for a sequence that reaches a real milestone: flipping a
+     face-down card, a safe foundation move, or freeing a column that a King
+     can actually fill. Legal-but-pointless moves (shuffling a stack between
+     columns, a King between empty columns, an unsafe foundation move) are
+     never suggested on their own; a shuffle only appears as the first step
+     of a sequence that demonstrably reaches a milestone. Face-down tableau
+     cards are treated as unknown: the search stops at the flip and never
+     plans around a card the player hasn't seen. Stock draws are part of the
+     search, but the wording never names an undrawn card. */
+  var hintMemory = { planHashes: [], planMoves: [], recent: [], noProgress: {} };
+  function resetHintMemory() {
+    hintMemory = { planHashes: [], planMoves: [], recent: [], noProgress: {} };
+  }
+
   function cardLabel(card) { return RANKS[card.rank - 1] + SUITS[card.suit]; }
-  function findHint() {
-    var i, j, f, pile, card;
-    /* waste / tableau top to foundation */
-    if (state.waste.length) {
-      card = top(state.waste);
-      for (f = 0; f < 4; f++) if (canFoundation(card, state.foundations[f]))
-        return { from: { zone: "waste", pile: 0, index: state.waste.length - 1 },
-                 to: { zone: "foundation", pile: f }, text: cardLabel(card) + " up top" };
-    }
-    for (i = 0; i < 7; i++) {
-      pile = state.tableau[i]; card = top(pile);
-      if (card) for (f = 0; f < 4; f++) if (canFoundation(card, state.foundations[f]))
-        return { from: { zone: "tableau", pile: i, index: pile.length - 1 },
-                 to: { zone: "foundation", pile: f }, text: cardLabel(card) + " up top" };
-    }
-    /* tableau move that reveals a face-down card */
-    for (i = 0; i < 7; i++) {
-      pile = state.tableau[i];
-      for (j = 0; j < pile.length; j++) {
-        if (!pile[j].faceUp) continue;
-        if (j === 0) break; /* nothing hidden beneath this stack */
-        if (!pile[j - 1].faceUp) {
-          for (var d = 0; d < 7; d++) {
-            if (d === i) continue;
-            if (canTableau(pile[j], state.tableau[d]) && !(state.tableau[d].length === 0 && j === 0))
-              return { from: { zone: "tableau", pile: i, index: j },
-                       to: { zone: "tableau", pile: d },
-                       text: cardLabel(pile[j]) + " \u2192 " + (state.tableau[d].length ? cardLabel(top(state.tableau[d])) : "empty") };
-          }
-        }
-        break;
-      }
-    }
-    /* waste to tableau */
-    if (state.waste.length) {
-      card = top(state.waste);
-      for (i = 0; i < 7; i++) if (canTableau(card, state.tableau[i]))
-        return { from: { zone: "waste", pile: 0, index: state.waste.length - 1 },
-                 to: { zone: "tableau", pile: i },
-                 text: cardLabel(card) + " \u2192 " + (state.tableau[i].length ? cardLabel(top(state.tableau[i])) : "empty") };
-    }
-    /* any tableau-to-tableau move (skip King shuffling between empty slots) */
-    for (i = 0; i < 7; i++) {
-      pile = state.tableau[i];
-      for (j = 0; j < pile.length; j++) {
-        if (!pile[j].faceUp) continue;
-        for (var d2 = 0; d2 < 7; d2++) {
-          if (d2 === i) continue;
-          if (state.tableau[d2].length === 0 && j === 0) continue;
-          if (canTableau(pile[j], state.tableau[d2]))
-            return { from: { zone: "tableau", pile: i, index: j },
-                     to: { zone: "tableau", pile: d2 },
-                     text: cardLabel(pile[j]) + " \u2192 " + (state.tableau[d2].length ? cardLabel(top(state.tableau[d2])) : "empty") };
-        }
-      }
-    }
-    /* foundation back down to tableau (last resort) */
+  function copyCard(c, faceUp) {
+    return { id: c.id, suit: c.suit, rank: c.rank,
+             faceUp: faceUp != null ? faceUp : c.faceUp };
+  }
+  function hintClone(st) {
+    function pile(p) { return p.map(function (c) { return copyCard(c); }); }
+    return {
+      stock: pile(st.stock), waste: pile(st.waste),
+      foundations: st.foundations.map(pile), tableau: st.tableau.map(pile)
+    };
+  }
+  function hintPile(S, zone, pile) {
+    if (zone === "waste") return S.waste;
+    if (zone === "foundation") return S.foundations[pile];
+    return S.tableau[pile];
+  }
+  /* Canonical hash of the visible position: column/foundation order and
+     face-down identities don't distinguish states, so permutations and
+     move-and-move-back loops prune away. */
+  function hintHash(S) {
+    function ids(p) { return p.map(function (c) { return c.id; }).join(","); }
+    var found = S.foundations.map(ids).sort().join(";");
+    var tab = S.tableau.map(function (p) {
+      return p.map(function (c) { return c.faceUp ? c.id : "?"; }).join(",");
+    }).sort().join(";");
+    return ids(S.stock) + "|" + ids(S.waste) + "|" + found + "|" + tab;
+  }
+
+  function foundationDest(card, S) {
+    var f;
+    for (f = 0; f < 4; f++)
+      if (S.foundations[f].length && canFoundation(card, S.foundations[f])) return f;
+    for (f = 0; f < 4; f++)
+      if (!S.foundations[f].length && card.rank === 1) return f;
+    return -1;
+  }
+  /* A foundation move is safe when nothing still in play needs this card as
+     a landing spot: Aces and 2s always, higher cards only when both
+     opposite-colour foundations are close behind. Once the stock is gone
+     and every tableau card is face up, sending cards up can't strand
+     anything, so everything counts as safe. */
+  function isSafeFoundation(card, S) {
+    if (card.rank <= 2) return true;
+    var ranks = [0, 0, 0, 0], f, t;
     for (f = 0; f < 4; f++) {
-      card = top(state.foundations[f]);
-      if (card) for (i = 0; i < 7; i++) if (canTableau(card, state.tableau[i]))
-        return { from: { zone: "foundation", pile: f, index: state.foundations[f].length - 1 },
-                 to: { zone: "tableau", pile: i },
-                 text: cardLabel(card) + " back down" };
+      t = top(S.foundations[f]);
+      if (t) ranks[t.suit] = t.rank;
     }
-    if (state.stock.length)
-      return { from: { zone: "stock", pile: 0, index: 0 }, to: null, text: "Draw a card" };
-    if (state.waste.length)
-      return { from: { zone: "stock", pile: 0, index: 0 }, to: null, text: "Reshuffle stock" };
+    var opp = isRed(card) ? Math.min(ranks[0], ranks[3])
+                          : Math.min(ranks[1], ranks[2]);
+    if (opp >= card.rank - 2) return true;
+    if (S.stock.length) return false;
+    return S.tableau.every(function (p) {
+      return p.every(function (c) { return c.faceUp; });
+    });
+  }
+  /* A King that could actually move into a freed column: the waste King, or
+     a King-headed stack covering something. A whole King column shuffling
+     sideways doesn't count. */
+  function kingAvailable(S, excludePile) {
+    var t = top(S.waste), i, j, pile;
+    if (t && t.rank === 13) return t;
+    for (i = 0; i < 7; i++) {
+      if (i === excludePile) continue;
+      pile = S.tableau[i];
+      for (j = 1; j < pile.length; j++)
+        if (pile[j].faceUp && pile[j].rank === 13) return pile[j];
+    }
     return null;
   }
+
+  function genHintMoves(S) {
+    var moves = [], i, j, d, f, pile, card, destPile;
+    function add(m) { m.seq = moves.length; moves.push(m); }
+    var firstEmpty = -1;
+    for (i = 0; i < 7; i++) if (!S.tableau[i].length) { firstEmpty = i; break; }
+
+    /* waste / tableau tops up to a foundation (safe ones, or a flip) */
+    var sources = [];
+    if (S.waste.length)
+      sources.push({ zone: "waste", pile: 0, index: S.waste.length - 1 });
+    for (i = 0; i < 7; i++)
+      if (S.tableau[i].length)
+        sources.push({ zone: "tableau", pile: i, index: S.tableau[i].length - 1 });
+    sources.forEach(function (src) {
+      var p = hintPile(S, src.zone, src.pile);
+      var c = p[src.index];
+      var fd = foundationDest(c, S);
+      if (fd < 0) return;
+      var flips = src.zone === "tableau" && src.index > 0 && !p[src.index - 1].faceUp;
+      var safe = isSafeFoundation(c, S);
+      if (!safe && !flips) return; /* unsafe foundation move: banned */
+      add({ type: "move", from: src, to: { zone: "foundation", pile: fd },
+            card: c, flips: flips, safeFound: safe,
+            empties: src.zone === "tableau" && src.index === 0,
+            order: flips ? 100 : 92, textBase: cardLabel(c) + " up top" });
+    });
+
+    /* waste onto the tableau */
+    if (S.waste.length) {
+      card = top(S.waste);
+      for (d = 0; d < 7; d++) {
+        destPile = S.tableau[d];
+        if (!canTableau(card, destPile)) continue;
+        if (!destPile.length && d !== firstEmpty) continue;
+        add({ type: "move",
+              from: { zone: "waste", pile: 0, index: S.waste.length - 1 },
+              to: { zone: "tableau", pile: d }, card: card,
+              flips: false, safeFound: false, empties: false,
+              order: destPile.length ? 72 : 76,
+              textBase: cardLabel(card) + " \u2192 " +
+                (destPile.length ? cardLabel(top(destPile)) : "empty") });
+      }
+    }
+
+    /* tableau stacks onto other columns */
+    for (i = 0; i < 7; i++) {
+      pile = S.tableau[i];
+      for (j = 0; j < pile.length; j++) {
+        if (!pile[j].faceUp) continue;
+        card = pile[j];
+        var flips = j > 0 && !pile[j - 1].faceUp;
+        for (d = 0; d < 7; d++) {
+          if (d === i) continue;
+          destPile = S.tableau[d];
+          if (!destPile.length) {
+            if (card.rank !== 13) continue;
+            if (j === 0) continue; /* King between empty columns: banned */
+            if (d !== firstEmpty) continue;
+          } else if (!canTableau(card, destPile)) continue;
+          /* Moving a whole column sideways only frees a column; with no
+             King able to fill it, it achieves nothing. */
+          if (j === 0 && !kingAvailable(S, i)) continue;
+          var order = 45;
+          if (flips) order = 100;
+          else if (!destPile.length) order = 78;
+          else if (j === 0) order = 60;
+          else if (pile[j - 1].faceUp &&
+                   foundationDest(pile[j - 1], S) >= 0 &&
+                   isSafeFoundation(pile[j - 1], S)) order = 68;
+          add({ type: "move", from: { zone: "tableau", pile: i, index: j },
+                to: { zone: "tableau", pile: d }, card: card,
+                flips: flips, safeFound: false, empties: j === 0,
+                order: order,
+                textBase: cardLabel(card) + " \u2192 " +
+                  (destPile.length ? cardLabel(top(destPile)) : "empty") });
+        }
+      }
+    }
+
+    /* foundation back down, only ever as a setup step (search decides) */
+    for (f = 0; f < 4; f++) {
+      card = top(S.foundations[f]);
+      if (!card || card.rank <= 2) continue;
+      for (d = 0; d < 7; d++) {
+        destPile = S.tableau[d];
+        if (!destPile.length || !canTableau(card, destPile)) continue;
+        add({ type: "move",
+              from: { zone: "foundation", pile: f, index: S.foundations[f].length - 1 },
+              to: { zone: "tableau", pile: d }, card: card,
+              flips: false, safeFound: false, empties: false, order: 22,
+              textBase: cardLabel(card) + " back down" });
+      }
+    }
+
+    if (S.stock.length)
+      add({ type: "draw", from: { zone: "stock", pile: 0, index: 0 }, to: null,
+            card: null, flips: false, safeFound: false, empties: false,
+            order: 48, textBase: "Draw a card" });
+    else if (S.waste.length)
+      add({ type: "recycle", from: { zone: "stock", pile: 0, index: 0 }, to: null,
+            card: null, flips: false, safeFound: false, empties: false,
+            order: 12, textBase: "Reshuffle stock" });
+
+    moves.sort(function (a, b) { return b.order - a.order || a.seq - b.seq; });
+    return moves;
+  }
+
+  function applyHintMove(S, m) {
+    var N = {
+      stock: S.stock.slice(), waste: S.waste.slice(),
+      foundations: S.foundations.map(function (p) { return p.slice(); }),
+      tableau: S.tableau.map(function (p) { return p.slice(); })
+    };
+    if (m.type === "draw") {
+      N.waste.push(copyCard(N.stock.pop(), true));
+      return N;
+    }
+    if (m.type === "recycle") {
+      N.stock = N.waste.reverse().map(function (c) { return copyCard(c, false); });
+      N.waste = [];
+      return N;
+    }
+    var src = hintPile(N, m.from.zone, m.from.pile);
+    var moving = src.splice(m.from.index, src.length - m.from.index);
+    var dst = hintPile(N, m.to.zone, m.to.pile);
+    moving.forEach(function (c) { dst.push(c); });
+    return N;
+  }
+
+  function milestoneFor(S, m, N, foundDelta) {
+    if (m.flips)
+      return { kind: "flip", value: m.to.zone === "foundation" ? 96 : 90 };
+    /* A foundation move only counts if the sequence nets a card up there:
+       bringing a card back down and sending it (or another) straight back
+       up is the classic hint loop, not progress. */
+    if (m.to && m.to.zone === "foundation" && m.safeFound && foundDelta > 0)
+      return { kind: "foundation", value: 68 + Math.min(m.card.rank, 5) };
+    if (m.empties) {
+      var king = kingAvailable(N, m.from.zone === "tableau" ? m.from.pile : -1);
+      if (king) return { kind: "column", value: 74, king: king };
+    }
+    return null;
+  }
+
+  function hintStepText(m, milestone, isLast) {
+    if (isLast) {
+      if (milestone.kind === "flip") return m.textBase + " \u00b7 flips a card";
+      if (milestone.kind === "column")
+        return m.textBase + " \u00b7 column for " + cardLabel(milestone.king);
+      return m.card && m.card.rank > 2 ? m.textBase + " \u00b7 safe" : m.textBase;
+    }
+    if (milestone.kind === "flip") return m.textBase + " \u00b7 sets up a flip";
+    if (milestone.kind === "column") return m.textBase + " \u00b7 frees a column";
+    return m.textBase + " \u00b7 sets up foundation";
+  }
+
+  function findHint() {
+    if (state.won) return null;
+    var root = hintClone(state);
+    var rootHash = hintHash(root);
+
+    /* Following the plan from the last hint? Suggest its next step, so
+       repeated hints walk along one line instead of oscillating. */
+    for (var p = 0; p < hintMemory.planHashes.length; p++)
+      if (hintMemory.planHashes[p] === rootHash)
+        return hintMemory.planMoves[p];
+
+    var MAX_DEPTH = 8, MAX_NODES = 30000, TIME_MS = 160;
+    var best = null, bestScore = -Infinity;
+    var nodes = 0, depthHit = false, aborted = false;
+    var started = Date.now();
+    var visited = {};
+    visited[rootHash] = 0;
+    var recent = {};
+    hintMemory.recent.forEach(function (h) { if (h !== rootHash) recent[h] = true; });
+
+    function dfs(S, path, draws, foundDelta) {
+      if (aborted || path.length >= MAX_DEPTH) return;
+      /* Even a flip on the next move couldn't beat the plan we have. */
+      if (best && 96 - 15 * path.length - 10 * draws <= bestScore) return;
+      nodes++;
+      if (nodes > MAX_NODES ||
+          ((nodes & 255) === 0 && Date.now() - started > TIME_MS)) {
+        aborted = true;
+        return;
+      }
+      var moves = genHintMoves(S);
+      for (var k = 0; k < moves.length; k++) {
+        if (aborted) return;
+        var m = moves[k];
+        var N = applyHintMove(S, m);
+        var newFoundDelta = foundDelta +
+          (m.to && m.to.zone === "foundation" ? 1 : 0) -
+          (m.from.zone === "foundation" ? 1 : 0);
+        var milestone = milestoneFor(S, m, N, newFoundDelta);
+        var newDraws = draws + (m.type === "move" ? 0 : 1);
+        if (milestone) {
+          /* Never send the player straight back to a position they just
+             came from, unless the move itself flips or banks a card. */
+          if (path.length === 0 && milestone.kind === "column" &&
+              recent[hintHash(N)]) continue;
+          var score = milestone.value - 15 * path.length - 10 * newDraws;
+          if (path.length === 0 && m.from.zone === "foundation") score -= 12;
+          if (score > bestScore) {
+            bestScore = score;
+            best = { path: path.concat(m), milestone: milestone };
+          }
+          continue;
+        }
+        if (path.length + 1 >= MAX_DEPTH) { depthHit = true; continue; }
+        var h = hintHash(N);
+        if (visited[h] != null && visited[h] <= path.length + 1) continue;
+        if (path.length === 0 && recent[h]) continue;
+        visited[h] = path.length + 1;
+        dfs(N, path.concat(m), newDraws, newFoundDelta);
+      }
+    }
+    dfs(root, [], 0, 0);
+
+    if (hintMemory.recent[hintMemory.recent.length - 1] !== rootHash) {
+      hintMemory.recent.push(rootHash);
+      if (hintMemory.recent.length > 8) hintMemory.recent.shift();
+    }
+
+    if (best) {
+      /* Remember the whole line, keyed by the position before each step. */
+      var hashes = [], returns = [], S = root;
+      best.path.forEach(function (m, idx) {
+        hashes.push(hintHash(S));
+        returns.push({
+          kind: "move", from: m.from, to: m.to,
+          text: hintStepText(m, best.milestone, idx === best.path.length - 1)
+        });
+        S = applyHintMove(S, m);
+      });
+      hintMemory.planHashes = hashes;
+      hintMemory.planMoves = returns;
+      hintMemory.noProgress = {};
+      return returns[0];
+    }
+
+    hintMemory.planHashes = [];
+    hintMemory.planMoves = [];
+    /* Already told the player to draw/cycle from this exact position and
+       they're back here with nothing changed: the stock pass is exhausted,
+       so say so instead of sending them around again. */
+    if (hintMemory.noProgress[rootHash])
+      return { kind: "stuck", from: null, to: null,
+               text: "Stuck \u2014 no useful moves" };
+    hintMemory.noProgress[rootHash] = true;
+    if (state.stock.length)
+      return { kind: "draw", from: { zone: "stock", pile: 0, index: 0 },
+               to: null, text: "No useful move \u2014 draw" };
+    if (state.waste.length && (depthHit || aborted))
+      return { kind: "cycle", from: { zone: "stock", pile: 0, index: 0 },
+               to: null, text: "No useful move \u2014 reshuffle" };
+    if (!depthHit && !aborted)
+      return { kind: "stuck", from: null, to: null,
+               text: "Stuck \u2014 no useful moves" };
+    return { kind: "none", from: null, to: null, text: "No useful move found" };
+  }
+
+  /* The hint text is too long for the spacer column, so it shows in a
+     centered overlay box instead. Tapping anywhere on the overlay
+     dismisses it; the from/to cards then keep pulsing for a few seconds
+     so the player can see which cards the hint meant. */
+  function hintDisplay(hint) {
+    if (!hint) return { main: "No moves left", sub: "" };
+    if (hint.kind === "draw")
+      return { main: "No useful move", sub: "Draw from the stock" };
+    if (hint.kind === "cycle")
+      return { main: "No useful move", sub: "Reshuffle the stock" };
+    if (hint.kind === "stuck")
+      return { main: "Stuck", sub: "No useful moves" };
+    var parts = hint.text.split(" \u00b7 ");
+    var sub = parts.length > 1 ? parts.slice(1).join(" \u00b7 ") : "";
+    if (sub === "safe") sub = "safe to send up";
+    if (sub) sub = sub.charAt(0).toUpperCase() + sub.slice(1);
+    return { main: parts[0], sub: sub };
+  }
+  function hintTextHTML(text) {
+    return text.replace(/[\u2665\u2666]/g, function (suit) {
+      return '<span class="redSuit">' + suit + "</span>";
+    });
+  }
+  function showHintOverlay(hint) {
+    var d = hintDisplay(hint);
+    hintMainEl.innerHTML = hintTextHTML(d.main);
+    hintSubEl.innerHTML = hintTextHTML(d.sub);
+    hintOverlay.classList.add("show");
+  }
+  function hideHintOverlay() {
+    if (!hintOverlay.classList.contains("show")) return;
+    hintOverlay.classList.remove("show");
+    if (hintLocs) {
+      if (hintTimer) clearTimeout(hintTimer);
+      hintTimer = setTimeout(function () { hintLocs = null; render(); }, 4500);
+    }
+  }
+  hintOverlay.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    e.stopPropagation();
+    ensureAudio();
+    hideHintOverlay();
+  });
+  hintOverlay.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
+      e.preventDefault();
+      hideHintOverlay();
+    }
+  });
 
   function showHint() {
     if (state.won) return;
     var hint = findHint();
-    if (!hint) {
+    if (hintTimer) clearTimeout(hintTimer);
+    if (!hint || !hint.from) {
       hintLocs = null;
-      setMessage("No moves left", 2200);
+      showHintOverlay(hint);
       sfx.bad();
       render();
       return;
     }
     hintLocs = hint;
-    setMessage(hint.text, 2400);
+    showHintOverlay(hint);
     sfx.select();
     render();
-    if (hintTimer) clearTimeout(hintTimer);
-    hintTimer = setTimeout(function () { hintLocs = null; render(); }, 2400);
   }
 
   /* ---------- auto-finish ---------- */
@@ -683,6 +1064,7 @@
   function startAuto() {
     if (autoTimer) { stopAuto(); render(); return; }
     selection = null; hintLocs = null;
+    hideHintOverlay();
     autoTimer = setInterval(function () {
       var moved = false;
       if (state.waste.length)
@@ -1065,6 +1447,7 @@
     drawStock: drawStock,
     tryMove: tryMove,
     findHint: findHint,
+    showHint: showHint,
     undo: undo
   };
 })();
