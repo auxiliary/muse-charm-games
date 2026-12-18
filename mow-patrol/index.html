@@ -1,0 +1,2547 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark only" />
+    <link rel="icon" href="data:," />
+    <title>Mow Patrol</title>
+    <script id="hatch-space-target">
+    (() => {
+      const params = new URLSearchParams(location.hash.slice(1));
+      const root = document.documentElement;
+      const target = params.get("hatch_target");
+      if (target === "tv" || target === "charm") root.dataset.hatchTarget = target;
+      const widget = params.get("hatch_view") === "widget";
+      root.dataset.hatchView = widget ? "widget" : "app";
+      if (widget) {
+        root.dataset.hatchWidget = params.get("hatch_widget") || "default";
+        root.dataset.hatchInstance = params.get("hatch_instance") || "";
+        const sizes = ["small", "medium", "large", "watch", "watch_round"];
+        root.dataset.hatchSize = sizes.includes(params.get("hatch_size")) ? params.get("hatch_size") : "small";
+        const style = document.createElement("style");
+        style.textContent = 'html[data-hatch-view="widget"], html[data-hatch-view="widget"] body { background: transparent; }';
+        document.head.prepend(style);
+      }
+    })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+      body {
+        background:
+          radial-gradient(120% 90% at 50% 38%, #2a5c30 0%, #173d1e 52%, #0a1f0f 100%);
+        font-family: "VT323", ui-monospace, monospace;
+        color: #f4f7e2;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
+      }
+      body::before {
+        content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .5;
+        background-image:
+          repeating-linear-gradient(115deg, rgba(255,255,255,.022) 0 26px, transparent 26px 52px);
+      }
+      #frame {
+        position: fixed; left: 50%; top: 50%;
+        width: 480px; height: 480px;
+        transform: translate(-50%, -50%) scale(1);
+        transform-origin: center center;
+        border-radius: 144px;
+        overflow: hidden;
+        background: #2f7a33;
+        box-shadow: 0 18px 60px rgba(0,0,0,.55), 0 0 0 3px rgba(0,0,0,.35),
+          0 0 0 6px rgba(244,247,226,.08);
+      }
+      #frame::after {
+        content: ""; position: absolute; inset: 0; z-index: 6;
+        border-radius: 144px; pointer-events: none;
+        box-shadow: inset 0 0 0 3px rgba(255,255,255,.10),
+          inset 0 14px 28px rgba(255,244,190,.07),
+          inset 0 -20px 34px rgba(0,0,0,.20);
+      }
+      canvas#game {
+        position: absolute; inset: 0; width: 480px; height: 480px;
+        image-rendering: pixelated; image-rendering: crisp-edges;
+        display: block; touch-action: none; cursor: pointer;
+      }
+      button {
+        font-family: "Press Start 2P", ui-monospace, monospace;
+        color: #f7f3d8;
+        background: linear-gradient(180deg, rgba(52,110,56,.92), rgba(28,74,34,.94));
+        border: 3px solid rgba(247,243,216,.92);
+        border-radius: 12px; cursor: pointer;
+        box-shadow: inset 0 2px 0 rgba(255,255,255,.28),
+          inset 0 -3px 0 rgba(0,0,0,.28), 0 4px 0 rgba(0,0,0,.45);
+        text-shadow: 2px 2px 0 rgba(0,0,0,.45);
+        display: flex; align-items: center; justify-content: center;
+        padding: 0; line-height: 1;
+      }
+      button:active {
+        transform: translateY(3px);
+        box-shadow: inset 0 2px 0 rgba(255,255,255,.2),
+          inset 0 -2px 0 rgba(0,0,0,.28), 0 1px 0 rgba(0,0,0,.45);
+      }
+      button:focus-visible { outline: 3px solid #ffd94d; outline-offset: 2px; }
+      button[disabled] { opacity: .38; pointer-events: none; }
+      .topbtn { position: absolute; top: 10px; width: 36px; height: 36px; z-index: 12; font-size: 15px; }
+      #muteBtn { left: 96px; }
+      #helpBtn { left: 138px; font-size: 13px; }
+      #muteBtn svg { width: 20px; height: 20px; display: block; }
+      #muteBtn .slash { display: none; }
+      #muteBtn.muted .waves { display: none; }
+      #muteBtn.muted .slash { display: block; }
+      #stats {
+        position: absolute; top: 10px; left: 304px; width: 80px; height: 36px; z-index: 12;
+        display: flex; align-items: center; justify-content: center;
+        font-family: "Press Start 2P", ui-monospace, monospace; font-size: 10px;
+        color: #ffe9a3;
+        background: linear-gradient(180deg, rgba(24,58,28,.88), rgba(14,40,18,.9));
+        border: 3px solid rgba(247,243,216,.65); border-radius: 12px;
+        box-shadow: inset 0 2px 0 rgba(255,255,255,.18), 0 4px 0 rgba(0,0,0,.4);
+        text-shadow: 2px 2px 0 rgba(0,0,0,.5);
+        letter-spacing: .02em; pointer-events: none; white-space: nowrap;
+      }
+      #bottombar {
+        position: absolute; left: 96px; top: 424px; width: 288px; height: 48px; z-index: 12;
+        display: flex; gap: 8px; align-items: stretch;
+      }
+      #bottombar button { height: 48px; font-size: 11px; }
+      #prevBtn, #nextBtn { width: 44px; font-size: 15px; flex: none; }
+      #undoBtn, #resetBtn { flex: 1; }
+      #toast {
+        position: absolute; left: 50%; top: 66px; transform: translateX(-50%);
+        z-index: 5; pointer-events: none; opacity: 0; transition: opacity .25s ease;
+        font-family: "Press Start 2P", ui-monospace, monospace; font-size: 11px;
+        color: #fff7d6;
+        background: linear-gradient(180deg, rgba(52,110,56,.92), rgba(28,74,34,.94));
+        border: 3px solid rgba(255,247,214,.85); border-radius: 12px;
+        box-shadow: inset 0 2px 0 rgba(255,255,255,.25), 0 4px 0 rgba(0,0,0,.45);
+        text-shadow: 2px 2px 0 rgba(0,0,0,.45);
+        padding: 10px 14px; white-space: nowrap;
+      }
+      #toast.show { opacity: 1; }
+      .overlay {
+        position: absolute; inset: 0; z-index: 10;
+        display: flex; align-items: center; justify-content: center;
+        background: radial-gradient(90% 90% at 50% 45%, rgba(10,36,14,.42), rgba(6,24,9,.72));
+        cursor: pointer; text-align: center;
+      }
+      .overlay[hidden] { display: none; }
+      .overlay .card {
+        max-width: 348px; padding: 26px 28px 22px; margin: 0 24px;
+        background: linear-gradient(180deg, rgba(30,82,38,.96), rgba(18,54,24,.97));
+        border: 3px solid rgba(247,243,216,.92); border-radius: 18px;
+        box-shadow: inset 0 3px 0 rgba(255,255,255,.22),
+          inset 0 -6px 0 rgba(0,0,0,.25), 0 8px 0 rgba(0,0,0,.45),
+          0 18px 44px rgba(0,0,0,.5);
+      }
+      .overlay h1 {
+        font-family: "Press Start 2P", ui-monospace, monospace;
+        font-size: 20px; line-height: 1.55; margin: 0 0 14px; color: #ffd94d;
+        text-shadow: 3px 3px 0 rgba(0,0,0,.55);
+      }
+      .overlay p { font-size: 26px; line-height: 1.28; margin: 0 0 18px; color: #f4f7e2; }
+      .overlay .tap {
+        display: inline-block;
+        font-family: "Press Start 2P", ui-monospace, monospace; font-size: 11px;
+        color: #173d18; background: #ffd94d;
+        border: 3px solid rgba(247,243,216,.95); border-radius: 999px;
+        box-shadow: 0 4px 0 rgba(0,0,0,.45);
+        padding: 9px 16px;
+        animation: blink 1.1s steps(2, start) infinite;
+      }
+      @keyframes blink { 50% { opacity: .45; } }
+      #panel {
+        position: absolute; inset: 0; z-index: 9;
+        display: flex; align-items: center; justify-content: center;
+        background: radial-gradient(90% 90% at 50% 45%, rgba(10,36,14,.30), rgba(6,24,9,.58));
+      }
+      #panel[hidden] { display: none; }
+      #panel .card {
+        width: 308px; padding: 24px 20px 20px; text-align: center;
+        background: linear-gradient(180deg, rgba(30,82,38,.97), rgba(18,54,24,.98));
+        border: 3px solid rgba(247,243,216,.92); border-radius: 18px;
+        box-shadow: inset 0 3px 0 rgba(255,255,255,.22),
+          inset 0 -6px 0 rgba(0,0,0,.25), 0 8px 0 rgba(0,0,0,.45),
+          0 18px 44px rgba(0,0,0,.5);
+      }
+      #panel h2 {
+        font-family: "Press Start 2P", ui-monospace, monospace;
+        font-size: 16px; line-height: 1.55; margin: 0 0 10px; color: #ffd94d;
+        text-shadow: 3px 3px 0 rgba(0,0,0,.55);
+      }
+      #panel.caught h2 { color: #ff9a7a; }
+      #panel p { font-size: 25px; line-height: 1.25; margin: 0 0 16px; }
+      #panel .stars {
+        display: inline-block; font-size: 34px; line-height: 1.1;
+        color: #ffd94d; letter-spacing: .14em;
+        text-shadow: 3px 3px 0 rgba(0,0,0,.55);
+      }
+      #panel .row { display: flex; gap: 10px; }
+      #panel .row button { flex: 1; height: 52px; font-size: 11px; }
+      @media (prefers-reduced-motion: reduce) {
+        .overlay .tap { animation: none; }
+        #toast { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="frame">
+      <canvas id="game" width="480" height="480" aria-label="Mow Patrol game board. Swipe or use arrow keys to mow. Tap the mower to wait."></canvas>
+      <button id="muteBtn" class="topbtn" aria-label="Mute sound" title="Mute (M)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#eaf6df" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 9v6h4l5 4V5L8 9H4z" fill="#eaf6df" stroke="none"></path>
+          <path class="waves" d="M16 9c1.2 1.6 1.2 4.4 0 6"></path>
+          <path class="waves" d="M18.5 7c2 2.8 2 7.2 0 10"></path>
+          <path class="slash" d="M16 9l6 6M22 9l-6 6"></path>
+        </svg>
+      </button>
+      <button id="helpBtn" class="topbtn" aria-label="How to play" title="How to play">?</button>
+      <div id="stats" title="Level · moves / par">1·0/0</div>
+      <div id="toast"></div>
+      <div id="bottombar">
+        <button id="prevBtn" aria-label="Previous level">◀</button>
+        <button id="undoBtn" aria-label="Undo move">UNDO</button>
+        <button id="resetBtn" aria-label="Reset level">RESET</button>
+        <button id="nextBtn" aria-label="Next level">▶</button>
+      </div>
+      <div id="panel" hidden>
+        <div class="card">
+          <h2 id="panelTitle"></h2>
+          <p id="panelText"></p>
+          <div class="row">
+            <button id="panelBtnA"></button>
+            <button id="panelBtnB"></button>
+          </div>
+        </div>
+      </div>
+      <div id="intro" class="overlay" hidden>
+        <div class="card">
+          <h1 id="introTitle"></h1>
+          <p id="introText"></p>
+          <div class="tap">TAP TO START</div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+    "use strict";
+    /* ================================================================
+       Mow Patrol — pixel-art lawn puzzle.
+       Pure game logic lives between the PURE markers (no DOM), so a
+       solver can extract and search it verbatim.
+       Map chars: # hedge  T tree  R rock  F flower pot  . path
+                  g tall grass  P player (on grass, already mowed)
+                  S sprinkler (blocked tile)
+                  n gnome on grass  N gnome on path  b barrow on grass
+       ================================================================ */
+    //__PURE_START__
+    var COLS = 10, ROWS = 10;
+    var DIRS = [
+      { x: 0, y: -1, name: "up" },
+      { x: 1, y: 0, name: "right" },
+      { x: 0, y: 1, name: "down" },
+      { x: -1, y: 0, name: "left" }
+    ];
+    var LEVELS = [
+      {
+        name: "First Mow", par: 57,
+        tip: "Swipe to mow every tall blade. Tap the mower itself to wait a turn.",
+        map: [
+          "##########",
+          "#gggFFggg#",
+          "#gggFFgTg#",
+          "#gg....gg#",
+          "#gg.gggg.#",
+          "#gPgggg..#",
+          "#ggggFFgg#",
+          "#gFFgFFgg#",
+          "#ggg..ggg#",
+          "##########"
+        ],
+        enemies: []
+      },
+      {
+        name: "Dog Patrol", par: 62,
+        tip: "The dog moves when you do. The pale tile is its next step — don't be there.",
+        map: [
+          "##########",
+          "#ggggFFgg#",
+          "#gFFggggg#",
+          "#ggggTggg#",
+          "#........#",
+          "#gPgggggg#",
+          "#ggggFFgg#",
+          "#ggFFgggg#",
+          "#gggggggg#",
+          "##########"
+        ],
+        enemies: [
+          { type: "dog", path: [[1,4],[2,4],[3,4],[4,4],[5,4],[6,4],[7,4],[8,4]], idx: 5, dir: -1 }
+        ]
+      },
+      {
+        name: "Double Dogs", par: 51,
+        tip: "Two dogs, two lanes. Waiting is a move too — let them pass.",
+        map: [
+          "##########",
+          "#ggggFFgg#",
+          "#gFFggggg#",
+          "#........#",
+          "#ggggTggg#",
+          "#ggFFgggg#",
+          "#........#",
+          "#gPgggggg#",
+          "#ggggFFgg#",
+          "##########"
+        ],
+        enemies: [
+          { type: "dog", path: [[1,3],[2,3],[3,3],[4,3],[5,3],[6,3],[7,3],[8,3]], idx: 1, dir: 1 },
+          { type: "dog", path: [[1,6],[2,6],[3,6],[4,6],[5,6],[6,6],[7,6],[8,6]], idx: 6, dir: -1 }
+        ]
+      },
+      {
+        name: "Sprinkler", par: 64,
+        tip: "Blue tiles are wet now — stepping in fails. Outlined tiles get sprayed after your move. Stay out of both.",
+        map: [
+          "##########",
+          "#ggggFFgg#",
+          "#gFFggggg#",
+          "#gggggggg#",
+          "#gggSgggg#",
+          "#gPgggggg#",
+          "#ggggFFgg#",
+          "#ggFFgTgg#",
+          "#gggggggg#",
+          "##########"
+        ],
+        enemies: [
+          { type: "sprinkler", x: 4, y: 4, dir: 0, range: 2 }
+        ]
+      },
+      {
+        name: "Wet Paws", par: 63,
+        tip: "Sprinkler up top, dog down below. Blue is wet now, outlined is next. Mind both clocks.",
+        map: [
+          "##########",
+          "#gggFFggg#",
+          "#gggggggg#",
+          "#ggFFSggg#",
+          "#gggggggg#",
+          "#gPggTggg#",
+          "#........#",
+          "#ggggFFgg#",
+          "#gggggggg#",
+          "##########"
+        ],
+        enemies: [
+          { type: "sprinkler", x: 5, y: 3, dir: 1, range: 2 },
+          { type: "dog", path: [[1,6],[2,6],[3,6],[4,6],[5,6],[6,6],[7,6],[8,6]], idx: 2, dir: 1 }
+        ]
+      },
+      {
+        name: "Bee Line", par: 58,
+        tip: "The bee chases the tile you just left, one step per move. Keep moving — don't backtrack into it.",
+        map: [
+          "##########",
+          "#ggggFFgg#",
+          "#gTgg..gg#",
+          "#ggFFg.gg#",
+          "#gggggTgg#",
+          "#gPggFFgg#",
+          "#gggg..gg#",
+          "#gFFggggg#",
+          "#gggggggg#",
+          "##########"
+        ],
+        enemies: [
+          { type: "bee", x: 8, y: 1 }
+        ]
+      },
+      {
+        name: "Neighborly", par: 64,
+        tip: "The neighbor walks a loop. Push the gnome out of the doorway to reach the top lawn.",
+        map: [
+          "##########",
+          "#ggggFFgg#",
+          "#gFFggggg#",
+          "#ggggg.gg#",
+          "#FFFFNFFF#",
+          "#gggggggg#",
+          "#ggFFgggg#",
+          "#gFFggggg#",
+          "#gPgggggg#",
+          "##########"
+        ],
+        enemies: [
+          { type: "neighbor", path: [[2,5],[3,5],[4,5],[5,5],[6,5],[6,6],[6,7],[5,7],[4,7],[3,7],[2,7],[2,6]], idx: 0 }
+        ]
+      },
+      {
+        name: "Grand Garden", par: 62,
+        tip: "Sprinkler, dog, bee — and a wheelbarrow. Blue is wet, outlined is next. Good luck, gardener.",
+        map: [
+          "##########",
+          "#gggFFggg#",
+          "#ggggSggg#",
+          "#gFFggggg#",
+          "#ggggTggg#",
+          "#........#",
+          "#gPgggggg#",
+          "#ggFFggbg#",
+          "#gggggggg#",
+          "##########"
+        ],
+        enemies: [
+          { type: "sprinkler", x: 5, y: 2, dir: 2, range: 2 },
+          { type: "dog", path: [[1,5],[2,5],[3,5],[4,5],[5,5],[6,5],[7,5],[8,5]], idx: 6, dir: -1 },
+          { type: "bee", x: 8, y: 1 }
+        ]
+      }
+    ];
+
+    function key(x, y) { return x + "," + y; }
+
+    function parseLevel(def) {
+      var tiles = [], grassIndex = {}, grassCount = 0;
+      var start = null, pushables = [];
+      for (var y = 0; y < ROWS; y++) {
+        tiles.push([]);
+        for (var x = 0; x < COLS; x++) {
+          var c = def.map[y][x], base = c;
+          if (c === "P") { base = "g"; start = { x: x, y: y }; }
+          else if (c === "n") { base = "g"; pushables.push({ kind: "gnome", x: x, y: y, dir: 0 }); }
+          else if (c === "N") { base = "."; pushables.push({ kind: "gnome", x: x, y: y, dir: 0 }); }
+          else if (c === "b") { base = "g"; pushables.push({ kind: "barrow", x: x, y: y, dir: 0 }); }
+          tiles[y].push(base);
+          if (base === "g") { grassIndex[key(x, y)] = grassCount++; }
+        }
+      }
+      return { tiles: tiles, grassIndex: grassIndex, grassCount: grassCount, start: start, pushables: pushables };
+    }
+
+    function initialState(def, data) {
+      var enemies = def.enemies.map(function (e) {
+        var c = JSON.parse(JSON.stringify(e));
+        if (c.type === "dog" || c.type === "neighbor") { c.x = c.path[c.idx][0]; c.y = c.path[c.idx][1]; }
+        return c;
+      });
+      var mowed = {};
+      mowed[key(data.start.x, data.start.y)] = true;
+      return {
+        px: data.start.x, py: data.start.y, dir: 0,
+        mowed: mowed, enemies: enemies,
+        pushables: JSON.parse(JSON.stringify(data.pushables)),
+        moves: 0, status: "play", caughtBy: null
+      };
+    }
+
+    function createGame(def) {
+      var data = parseLevel(def);
+      return { data: data, state: initialState(def, data) };
+    }
+
+    function cloneState(s) { return JSON.parse(JSON.stringify(s)); }
+
+    function isBlockedBase(data, x, y) {
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return true;
+      var t = data.tiles[y][x];
+      return t === "#" || t === "T" || t === "R" || t === "F" || t === "S";
+    }
+
+    function enemyAt(state, x, y) {
+      for (var i = 0; i < state.enemies.length; i++) {
+        var e = state.enemies[i];
+        if (e.type !== "sprinkler" && e.x === x && e.y === y) return e;
+      }
+      return null;
+    }
+
+    function pushableAt(state, x, y) {
+      for (var i = 0; i < state.pushables.length; i++) {
+        if (state.pushables[i].x === x && state.pushables[i].y === y) return state.pushables[i];
+      }
+      return null;
+    }
+
+    /* Tiles a sprinkler is wetting right now (its current direction),
+       or, with dir given, the tiles it would wet facing that way. */
+    function sprayTiles(data, sp, dir) {
+      var d = DIRS[dir === undefined ? sp.dir : dir], out = [];
+      for (var i = 1; i <= sp.range; i++) {
+        var x = sp.x + d.x * i, y = sp.y + d.y * i;
+        if (isBlockedBase(data, x, y)) break;
+        out.push({ x: x, y: y });
+      }
+      return out;
+    }
+
+    /* Tiles that become wet after your move, when the sprinkler turns. */
+    function nextSprayTiles(data, sp) {
+      return sprayTiles(data, sp, (sp.dir + 1) % 4);
+    }
+
+    function inTiles(tiles, x, y) {
+      for (var i = 0; i < tiles.length; i++) {
+        if (tiles[i].x === x && tiles[i].y === y) return true;
+      }
+      return false;
+    }
+
+    /* Where a dog goes next, honouring ping-pong and pushable blocks. */
+    function dogNext(state, e) {
+      var dir = e.dir, idx = e.idx + dir;
+      if (idx < 0 || idx >= e.path.length) { dir = -dir; idx = e.idx + dir; }
+      if (pushableAt(state, e.path[idx][0], e.path[idx][1])) {
+        dir = -dir; idx = e.idx + dir;
+        if (idx < 0 || idx >= e.path.length || pushableAt(state, e.path[idx][0], e.path[idx][1])) {
+          return { x: e.x, y: e.y, idx: e.idx, dir: dir, stayed: true };
+        }
+      }
+      return { x: e.path[idx][0], y: e.path[idx][1], idx: idx, dir: dir, stayed: false };
+    }
+
+    function neighborNext(state, e) {
+      var idx = (e.idx + 1) % e.path.length;
+      if (pushableAt(state, e.path[idx][0], e.path[idx][1])) {
+        return { x: e.x, y: e.y, idx: e.idx, stayed: true };
+      }
+      return { x: e.path[idx][0], y: e.path[idx][1], idx: idx, stayed: false };
+    }
+
+    /* Bee steps toward the tile the player just left (its locked target),
+       preferring the axis with the greater distance, horizontal on ties. */
+    function beeNext(data, state, e, tx, ty) {
+      var dx = Math.sign(tx - e.x), dy = Math.sign(ty - e.y);
+      var order = Math.abs(tx - e.x) >= Math.abs(ty - e.y)
+        ? [{ x: dx, y: 0 }, { x: 0, y: dy }]
+        : [{ x: 0, y: dy }, { x: dx, y: 0 }];
+      for (var i = 0; i < order.length; i++) {
+        var s = order[i];
+        if (s.x === 0 && s.y === 0) continue;
+        var nx = e.x + s.x, ny = e.y + s.y;
+        if (!isBlockedBase(data, nx, ny) && !pushableAt(state, nx, ny)) {
+          return { x: nx, y: ny, stayed: false };
+        }
+      }
+      return { x: e.x, y: e.y, stayed: true };
+    }
+
+    /* Telegraph: the tile each enemy will occupy after your move. For a
+       sprinkler that is the incoming spray (where it turns to next);
+       the tiles it is wetting now come from sprayTiles. Both are lethal:
+       stepping into current spray fails at once, and ending your turn
+       where the spray turns to fails when it turns. */
+    function enemyTelegraph(data, state, e) {
+      if (e.type === "dog") { var d = dogNext(state, e); return [{ x: d.x, y: d.y }]; }
+      if (e.type === "neighbor") { var n = neighborNext(state, e); return [{ x: n.x, y: n.y }]; }
+      if (e.type === "bee") { var b = beeNext(data, state, e, state.px, state.py); return [{ x: b.x, y: b.y }]; }
+      if (e.type === "sprinkler") return nextSprayTiles(data, e);
+      return [];
+    }
+
+    function dirIndex(dx, dy) {
+      for (var i = 0; i < 4; i++) if (DIRS[i].x === dx && DIRS[i].y === dy) return i;
+      return 0;
+    }
+
+    /* One full turn. action: {type:"move",dx,dy} or {type:"wait"}.
+       Returns {valid, state, events}. Invalid bumps change nothing and
+       do not advance enemies. */
+    function step(data, state, action) {
+      var events = [];
+      if (state.status !== "play") return { valid: false, state: state, events: events };
+      var s = cloneState(state);
+      var prevPx = s.px, prevPy = s.py;
+
+      if (action.type === "move") {
+        var tx = s.px + action.dx, ty = s.py + action.dy;
+        s.dir = dirIndex(action.dx, action.dy);
+        if (isBlockedBase(data, tx, ty)) {
+          return { valid: false, state: state, events: [{ type: "bump" }] };
+        }
+        var foe = enemyAt(s, tx, ty);
+        if (foe) {
+          s.px = tx; s.py = ty; s.moves++;
+          s.status = "caught"; s.caughtBy = foe.type;
+          events.push({ type: "caught", by: foe.type });
+          return { valid: true, state: s, events: events };
+        }
+        var push = pushableAt(s, tx, ty);
+        if (push) {
+          var bx = tx + action.dx, by = ty + action.dy;
+          if (isBlockedBase(data, bx, by) || pushableAt(s, bx, by) || enemyAt(s, bx, by)) {
+            return { valid: false, state: state, events: [{ type: "bump" }] };
+          }
+          push.x = bx; push.y = by; push.dir = s.dir;
+          events.push({ type: "push", kind: push.kind });
+        }
+        s.px = tx; s.py = ty;
+        events.push({ type: "move" });
+        var k = key(tx, ty);
+        if (data.tiles[ty][tx] === "g" && !s.mowed[k]) {
+          s.mowed[k] = true;
+          events.push({ type: "mow", x: tx, y: ty });
+        }
+      } else {
+        events.push({ type: "wait" });
+      }
+      s.moves++;
+
+      /* Any wetness is a failure. The tiles a sprinkler faces are wet
+         right now: stepping into them (or waiting in them) fails
+         immediately, before it turns and before a last-blade win. */
+      var sprinklers = s.enemies.filter(function (e) { return e.type === "sprinkler"; });
+      var wetNow = sprinklers.some(function (sp) {
+        return inTiles(sprayTiles(data, sp), s.px, s.py);
+      });
+      if (wetNow) {
+        sprinklers.forEach(function (sp) {
+          events.push({ type: "spray", tiles: sprayTiles(data, sp) });
+        });
+        s.status = "caught"; s.caughtBy = "sprinkler";
+        events.push({ type: "caught", by: "sprinkler" });
+        return { valid: true, state: s, events: events };
+      }
+
+      /* Finishing the last blade wins before enemies get their step —
+         unless the sprinkler turns onto you, which still soaks you. */
+      if (Object.keys(s.mowed).length >= data.grassCount) {
+        var soaked = sprinklers.some(function (sp) {
+          return inTiles(nextSprayTiles(data, sp), s.px, s.py);
+        });
+        if (soaked) {
+          sprinklers.forEach(function (sp) {
+            sp.dir = (sp.dir + 1) % 4;
+            events.push({ type: "spray", tiles: sprayTiles(data, sp) });
+          });
+          s.status = "caught"; s.caughtBy = "sprinkler";
+          events.push({ type: "caught", by: "sprinkler" });
+        } else {
+          s.status = "won";
+          events.push({ type: "won" });
+        }
+        return { valid: true, state: s, events: events };
+      }
+
+      /* Enemy phase: exactly one step each. A sprinkler turns first,
+         then sprays its new direction, so ending your turn (moving or
+         waiting) where the spray turns to is a soaking. Pushables may
+         be shoved into spray safely; only the gardener must stay dry. */
+      var sprayHit = false;
+      for (var i = 0; i < s.enemies.length; i++) {
+        var e = s.enemies[i];
+        if (e.type === "dog") {
+          var dn = dogNext(s, e);
+          if (dn.dir !== e.dir) events.push({ type: "dogTurn" });
+          e.x = dn.x; e.y = dn.y; e.idx = dn.idx; e.dir = dn.dir;
+          if (!dn.stayed) events.push({ type: "dogStep" });
+        } else if (e.type === "neighbor") {
+          var nn = neighborNext(s, e);
+          e.x = nn.x; e.y = nn.y; e.idx = nn.idx;
+          if (!nn.stayed) events.push({ type: "neighborStep" });
+        } else if (e.type === "bee") {
+          var bn = beeNext(data, s, e, prevPx, prevPy);
+          e.x = bn.x; e.y = bn.y;
+          if (!bn.stayed) events.push({ type: "beeStep" });
+        } else if (e.type === "sprinkler") {
+          e.dir = (e.dir + 1) % 4;
+          var tiles = sprayTiles(data, e);
+          events.push({ type: "spray", tiles: tiles });
+          if (inTiles(tiles, s.px, s.py)) sprayHit = true;
+        }
+      }
+      var catcher = enemyAt(s, s.px, s.py);
+      if (catcher) {
+        s.status = "caught"; s.caughtBy = catcher.type;
+        events.push({ type: "caught", by: catcher.type });
+        return { valid: true, state: s, events: events };
+      }
+      if (sprayHit) {
+        s.status = "caught"; s.caughtBy = "sprinkler";
+        events.push({ type: "caught", by: "sprinkler" });
+        return { valid: true, state: s, events: events };
+      }
+      return { valid: true, state: s, events: events };
+    }
+    //__PURE_END__
+
+    /* ============================ rendering ============================ */
+    var TILE = 48;
+    var frame = document.getElementById("frame");
+    var canvas = document.getElementById("game");
+    var ctx = canvas.getContext("2d");
+    ctx.imageSmoothingEnabled = false;
+    var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    function fitFrame() {
+      var s = Math.min(window.innerWidth, window.innerHeight) / 480;
+      if (s > 1.5) s = 1.5;
+      frame.style.transform = "translate(-50%, -50%) scale(" + s + ")";
+      frameScale = s;
+    }
+    var frameScale = 1;
+    window.addEventListener("resize", fitFrame);
+    fitFrame();
+
+    /* ---- pixel sprites (18x18, drawn at 3x = 54px so pixels stay
+       perfectly square; characters overhang their tile a little) ---- */
+    function makeSprite(rows, palette) {
+      var c = document.createElement("canvas");
+      c.width = 18; c.height = 18;
+      var g = c.getContext("2d");
+      for (var y = 0; y < rows.length; y++) {
+        for (var x = 0; x < rows[y].length; x++) {
+          var col = palette[rows[y][x]];
+          if (col) { g.fillStyle = col; g.fillRect(x, y, 1, 1); }
+        }
+      }
+      return c;
+    }
+    var SPR = {};
+    /* Mower + gardener from above, facing up: red deck ahead with
+       engine and wheels, handle bars, blue cap, teal shirt behind.
+       Two frames: legs stepping. Rotated to face travel direction. */
+    var MOWER_PAL = { k: "#20242a", R: "#d63a2f", r: "#f0563a", D: "#343a44",
+      w: "#c7ced6", h: "#6b747e", c: "#2456c8", C: "#4d7fe0", s: "#f2c094",
+      T: "#0f766e", t: "#14a08c", b: "#334155", y: "#ffd94d" };
+    var MOWER_BODY = [
+      "..................",
+      "....kk......kk....",
+      "...kRRRRRRRRRRk...",
+      "...RrrRRyyRRrrR...",
+      "...RrrDDDDDDrrR...",
+      "...RrDDwwwwDDrR...",
+      "...RrDDwkkwDDrR...",
+      "...RrrDDDDDDrrR...",
+      "...kRRRRRRRRRRk...",
+      "....kk......kk....",
+      "....sk......ks....",
+      ".....hT....Th.....",
+      "......TTccTT......",
+      ".....TTTcCTTT.....",
+      "....sTTcCCcTTs....",
+      "....TTTTTTTTTT....",
+      "....TtTTTTTTtT...."
+    ];
+    SPR.mower = [
+      makeSprite(MOWER_BODY.concat([".....bb....bb....."]), MOWER_PAL),
+      makeSprite(MOWER_BODY.concat(["......bb..bb......"]), MOWER_PAL)
+    ];
+    /* Dog from above, facing up: floppy ears, tongue, red collar
+       with a gold tag, cream body with a tan saddle patch.
+       Two frames: tail wagging side to side. */
+    var DOG_PAL = { e: "#7c4a21", t: "#a06a38", W: "#f0d9ae", w: "#fff3d6",
+      B: "#c98d4e", k: "#26262b", r: "#d63a2f", y: "#ffd94d", p: "#ef7fb0" };
+    var DOG_BODY = [
+      "..................",
+      ".......tttt.......",
+      "......twwwwt......",
+      ".....etwkkwte.....",
+      "....eeWWkkWWee....",
+      "....eeWWppWWee....",
+      ".....eeWWWWee.....",
+      "......rrryrr......",
+      "....WWWWWWWWWW....",
+      "...kWWBBBBBBWWk...",
+      "...kWWBBBBBBWWk...",
+      "....WWBBWWBBWW....",
+      "....WWWWWWWWWW....",
+      "...kWWWWWWWWWWk...",
+      "...k.WWWWWWWW.k...",
+      "......WWWWWW......"
+    ];
+    SPR.dog = [
+      makeSprite(DOG_BODY.concat([".....tt...........", "....tt............"]), DOG_PAL),
+      makeSprite(DOG_BODY.concat(["...........tt.....", "............tt...."]), DOG_PAL)
+    ];
+    /* Neighbor from above, facing up: wide straw hat with a red
+       band, purple floral shirt. Two frames: arms swinging. */
+    var NEIGHBOR_PAL = { h: "#e8c95a", H: "#c9a63e", r: "#d63a2f",
+      s: "#e8a878", P: "#7a4fa3", p: "#9b72c4", b: "#3a3a6e", k: "#26262b" };
+    SPR.neighbor = [
+      makeSprite([
+        "..................",
+        "......hhhhhh......",
+        ".....hhHHHHhh.....",
+        "...hhhhhhhhhhhh...",
+        "...hhHrrrrrrHhh...",
+        "...hhhsssssshhh...",
+        "....hhhhhhhhhh....",
+        "......PPPPPP......",
+        "...sPPpPPPPpPPs...",
+        "...sPPPPPPPPPPs...",
+        "....PPpPPPPpPP....",
+        "....PPPPPPPPPP....",
+        ".....PPPPPPPP.....",
+        ".....bbb..bbb.....",
+        ".....bbb..bbb.....",
+        "....kkk....kkk....",
+        "..................",
+        ".................."
+      ], NEIGHBOR_PAL),
+      makeSprite([
+        "..................",
+        "......hhhhhh......",
+        ".....hhHHHHhh.....",
+        "...hhhhhhhhhhhh...",
+        "...hhHrrrrrrHhh...",
+        "...hhhsssssshhh...",
+        "....hhhhhhhhhh....",
+        "......PPPPPP......",
+        "....PPpPPPPpPP....",
+        "...sPPPPPPPPPPs...",
+        "...sPPpPPPPpPPs...",
+        "....PPPPPPPPPP....",
+        ".....PPPPPPPP.....",
+        ".....bbb..bbb.....",
+        ".....bbb..bbb.....",
+        "....kkk....kkk....",
+        "..................",
+        ".................."
+      ], NEIGHBOR_PAL)
+    ];
+    /* Bee from above, facing up: antennae, big eyes, striped body,
+       stinger. Two frames: wings fluttering up and down. */
+    var BEE_PAL = { k: "#26262b", y: "#f7c948", Y: "#ffe08a",
+      w: "rgba(224,244,255,.92)", W: "rgba(155,212,255,.78)", s: "#ffffff" };
+    var BEE_HEAD = [
+      ".....k......k.....",
+      "......k....k......",
+      ".......kkkk.......",
+      "......kssssk......",
+      "......kkkkkk......"
+    ];
+    var BEE_TAIL = [
+      "......kkkkkk......",
+      ".......kyyk.......",
+      ".......kkkk.......",
+      "........kk........",
+      "..................",
+      "..................",
+      "..................",
+      ".................."
+    ];
+    SPR.bee = [
+      makeSprite(BEE_HEAD.concat([
+        "..ww..kyYYyk..ww..",
+        ".wwww.kyyyyk.wwww.",
+        "wwWWw.kkkkkk.wWWww",
+        ".wwww.kyyyyk.wwww.",
+        "..ww..kyyyyk..ww.."
+      ]).concat(BEE_TAIL), BEE_PAL),
+      makeSprite(BEE_HEAD.concat([
+        "......kyYYyk......",
+        "..ww..kyyyyk..ww..",
+        ".wwww.kkkkkk.wwww.",
+        "wwWWw.kyyyyk.wWWww",
+        ".wwww.kyyyyk.wwww."
+      ]).concat(BEE_TAIL), BEE_PAL)
+    ];
+    /* Garden gnome, front view: tall red hat, big nose, layered
+       white beard, blue coat with a gold-buckled belt, boots. */
+    SPR.gnome = makeSprite([
+      ".......rrr........",
+      ".......rrrr.......",
+      "......rRRrrr......",
+      "......rrrrrr......",
+      ".....rRRrrrrr.....",
+      ".....rrrrrrrr.....",
+      "....rrrrrrrrrr....",
+      "....ssssssssss....",
+      "....skssnnssks....",
+      "....wwwwnnwwww....",
+      "...wwwwwwwwwwww...",
+      "...wwWwwwwwwWww...",
+      "...wwBBBBBBBBww...",
+      "....BBBBBBBBBB....",
+      "....BBkkyykkBB....",
+      "....bbbbbbbbbb....",
+      "...kkkk....kkkk...",
+      ".................."
+    ], { r: "#d63a2f", R: "#f0563a", s: "#f2c094", n: "#e88a5a", k: "#26262b",
+         w: "#f7f3e8", W: "#d9d2c0", B: "#2456c8", b: "#173a7d", y: "#ffd94d" });
+    /* Wheelbarrow from above, wheel up, handles down: green tub
+       heaped with soil, leaves and flowers. */
+    SPR.barrow = makeSprite([
+      "........kk........",
+      "........kk........",
+      ".......kwwk.......",
+      "......gggggg......",
+      ".....gGGGGGGg.....",
+      "....gssssssssg....",
+      "...gssysslssssg...",
+      "...gssssspssssg...",
+      "...gslsssssyssg...",
+      "...gssSsssssssg...",
+      "....gdggggddg.....",
+      ".....gggggggg.....",
+      "....k........k....",
+      "....h........h....",
+      "....h........h....",
+      "...hh........hh...",
+      "..................",
+      ".................."
+    ], { k: "#26262b", w: "#c7ced6", g: "#2e8b57", G: "#43b06f", d: "#1f6b40",
+         s: "#6b4a2f", S: "#8a6238", y: "#ffd94d", p: "#ef7fb0", l: "#57b83e",
+         h: "#8a5a33" });
+    /* Sprinkler head, nozzle up: steel ring base, blue nozzle with
+       a bright highlight so the facing reads at a glance. */
+    SPR.sprinkler = makeSprite([
+      "........bb........",
+      "........bb........",
+      ".......bwwb.......",
+      ".......bbbb.......",
+      "......gggggg......",
+      ".....gGGGGGGg.....",
+      "....gGGddddGGg....",
+      "...gGdBBBBBBBdGg..",
+      "...gGdBBBwwBBdGg..",
+      "...gGdBBBBBBBdGg..",
+      "....gGGddddGGg....",
+      ".....gGGGGGGg.....",
+      "......gggggg......",
+      ".......dddd.......",
+      "..................",
+      "..................",
+      "..................",
+      ".................."
+    ], { b: "#3d9be9", B: "#1669dc", w: "#dff3ff", g: "#7d8791",
+         G: "#c7ced6", d: "#4b5563" });
+    /* Tree canopy with sunlit highlights, apples and a trunk. */
+    SPR.tree = makeSprite([
+      "......gggggg......",
+      "....gggggggggg....",
+      "...ggLLggggGGgg...",
+      "..gLLGGggggGGGGg..",
+      "..gLGGGGggGGaGGg..",
+      ".gggGGGGGGGGGGggg.",
+      ".ggGGggLLGGggGGgg.",
+      ".gGGGGGGGGGGaGGGg.",
+      "..ggGGggggGGGGgg..",
+      "..gggddGGGGddggg..",
+      "...ggggddddgggg...",
+      ".....ggttttgg.....",
+      ".......tttt.......",
+      ".......tTTt.......",
+      "......tttttt......",
+      ".....tt....tt.....",
+      "..................",
+      ".................."
+    ], { g: "#256b2a", G: "#357a33", L: "#6fbc45", d: "#14361a",
+         t: "#6e4525", T: "#8a5a33", a: "#e04434" });
+    /* Mossy boulder with a sunlit face and shaded side. */
+    SPR.rock = makeSprite([
+      "..................",
+      "..................",
+      ".....rrrrrrrr.....",
+      "....rrLLrrrrrr....",
+      "...rLLLLrrrrddr...",
+      "..rrLLrrrrrrdddr..",
+      "..rLrrrrmmrrdddr..",
+      ".rrrrrrmmmmrddddr.",
+      ".rrrrrrrrrrdddddr.",
+      "..rrrrrrrrdddddd..",
+      "...rrrrrddddddd...",
+      "....dddddddddd....",
+      ".....DDDDDDDD.....",
+      "..................",
+      "..................",
+      "..................",
+      "..................",
+      ".................."
+    ], { r: "#9aa3ad", L: "#d6dde5", d: "#6b747e", D: "#4b5563", m: "#57b83e" });
+
+    function hash2(x, y, i) {
+      var n = (x * 374761393 + y * 668265263 + i * 974634211) >>> 0;
+      n = (n ^ (n >> 13)) >>> 0;
+      n = Math.imul(n, 1274126177) >>> 0;
+      return ((n ^ (n >> 16)) >>> 0) / 4294967295;
+    }
+    function px(x, y, w, h, color) { ctx.fillStyle = color; ctx.fillRect(x, y, w, h); }
+
+    /* ---- pre-rendered tile art: a few seeded variants per terrain,
+       blitted each frame so the board can afford rich texture ---- */
+    function makeTileArt(painter, seed) {
+      var c = document.createElement("canvas");
+      c.width = TILE; c.height = TILE;
+      painter(c.getContext("2d"), seed);
+      return c;
+    }
+    function trect(g, x, y, w, h, color) { g.fillStyle = color; g.fillRect(x, y, w, h); }
+
+    function paintHedge(g, seed) {
+      trect(g, 0, 0, TILE, TILE, "#17401d");
+      var greens = ["#245c28", "#1e5226", "#2a6330", "#14361a", "#205428"];
+      for (var i = 0; i < 36; i++) {
+        var x = Math.floor(hash2(seed, i, 1) * 14) * 3;
+        var y = Math.floor(hash2(i, seed, 2) * 14) * 3;
+        var w = 9 + Math.floor(hash2(seed, i, 3) * 2) * 3;
+        trect(g, x, y, w, 6, greens[i % greens.length]);
+        if (i % 3 === 0) trect(g, x, y, 6, 3, "#3f9142");
+        if (i % 11 === 0) trect(g, x + 3, y + 3, 3, 3, "#e04434");
+        if (i % 13 === 0) trect(g, x + 6, y, 3, 3, "#ffd94d");
+      }
+      trect(g, 0, TILE - 6, TILE, 6, "rgba(0,0,0,.20)");
+      trect(g, 0, 0, TILE, 3, "rgba(255,255,220,.07)");
+    }
+    function paintPath(g, seed) {
+      trect(g, 0, 0, TILE, TILE, "#b8945e");
+      var slabs = ["#e6cf9a", "#dcc48f", "#e0c48c", "#e9d5a4"];
+      var pos = [[2, 2], [26, 2], [2, 26], [26, 26]];
+      for (var s = 0; s < 4; s++) {
+        var x = pos[s][0], y = pos[s][1];
+        trect(g, x, y, 20, 20, slabs[(s + seed) % slabs.length]);
+        trect(g, x, y, 20, 3, "#f4e3b2");
+        trect(g, x, y + 17, 20, 3, "rgba(120,90,40,.28)");
+        trect(g, x, y, 3, 20, "rgba(255,255,255,.14)");
+      }
+      for (var i = 0; i < 18; i++) {
+        var sx = Math.floor(hash2(seed, i, 7) * 16) * 3;
+        var sy = Math.floor(hash2(i, seed, 8) * 16) * 3;
+        trect(g, sx, sy, 3, 3, i % 2 ? "#c9ad72" : "#f0deb0");
+      }
+      if (seed % 2 === 0) { /* a pebble and a grass tuft in the grout */
+        trect(g, 21, 21, 6, 3, "#9aa3ad"); trect(g, 21, 21, 3, 3, "#c7ced6");
+        trect(g, 3, 42, 3, 6, "#57b83e"); trect(g, 6, 39, 3, 9, "#2f7023");
+      }
+    }
+    /* ---- flower pots: rebuilt from scratch to match the grass.
+       Each F tile is its own terracotta pot (classic, squat bowl or
+       tall planter; clay, sage-glazed or cream) standing in a
+       mulched bed, painted per tile position so no two pots repeat
+       as a stamp. Foliage is layered individual leaves, back rows
+       dark, front rows sunlit, with blooms in one harmonious colour
+       scheme per pot: a hero flower, smaller blooms, buds on stems
+       and a trailing vine over the rim. The pot sits on a 60px
+       overlay canvas (6px margin) so foliage and shadow spill a
+       little over the tile edge; two upper blooms per pot are kept
+       as animated accents that sway in the breeze. Telegraphs and
+       sprites always draw later, on top. ---- */
+    /* hash2 returns [0, 0.5) (its xor-shift clears the sign bit),
+       which the grass art was tuned around; flower art wants the
+       full range so every pot style, scheme and shape can occur. */
+    function hashF(x, y, i) { return hash2(x, y, i) * 2; }
+    var BLOOM_SCHEMES = [
+      { petal: "#f28bb4", light: "#ffd0e2", dark: "#d95d8f", center: "#ffd94d", heart: "#e8a33d", type: "daisy" },
+      { petal: "#e8563f", light: "#ff9a7a", dark: "#b02a20", center: "#402a16", heart: "#ffd94d", type: "poppy" },
+      { petal: "#9b72c4", light: "#d3b8f2", dark: "#71449c", center: "#ffe08a", heart: "#e8a33d", type: "pansy" },
+      { petal: "#f7b731", light: "#ffe08a", dark: "#d98a16", center: "#b05e10", heart: "#7a3d08", type: "marigold" },
+      { petal: "#fff3e0", light: "#ffffff", dark: "#e0c49a", center: "#ff8a70", heart: "#d95d3f", type: "daisy" },
+      { petal: "#ff8a70", light: "#ffc4b0", dark: "#d95d3f", center: "#fff3b0", heart: "#e8a33d", type: "poppy" },
+      { petal: "#b388d9", light: "#e0ccf7", dark: "#8a5fb5", center: "#ffffff", heart: "#ffd94d", type: "cluster" }
+    ];
+    var POT_STYLES = [
+      { body: "#d97a4e", light: "#f2a878", dark: "#a85434", rim: "#e58a5c", stripe: null },
+      { body: "#c9643c", light: "#e58a5c", dark: "#94482a", rim: "#d97a4e", stripe: "#f4e3c2" },
+      { body: "#e09568", light: "#f7c49a", dark: "#b06a42", rim: "#eda87c", stripe: null },
+      { body: "#a8b89a", light: "#c8d6ba", dark: "#7d8f6e", rim: "#b8c8aa", stripe: "#f4e3c2" },
+      { body: "#e8dcc4", light: "#fff7e8", dark: "#c4b090", rim: "#f0e6d0", stripe: "#c96f4a" }
+    ];
+    var LEAF_DARK = ["#1c4a24", "#256b2a", "#357a33"];
+    var LEAF_MID = ["#256b2a", "#357a33", "#57b83e"];
+    var LEAF_BRIGHT = ["#2e7d32", "#4aa832", "#a8e063"];
+
+    /* One pointed leaf: stepped 2px segments along its direction,
+       width swelling then tapering to the tip, shaded edge on one
+       side, sunlit edge and centre vein on the other. */
+    function paintLeaf(g, cx, cy, len, wid, ang, cols) {
+      var dx = Math.cos(ang), dy = Math.sin(ang);
+      var nx = -dy, ny = dx;
+      var steps = Math.max(4, Math.round(len / 2));
+      for (var s = 0; s < steps; s++) {
+        var t = s / (steps - 1);
+        var w = wid * Math.sin(Math.PI * (0.10 + 0.84 * t));
+        if (w < 1.2) w = 1.2;
+        var bx = cx + dx * len * t, by = cy + dy * len * t + t * t * 2.5;
+        for (var o = -w; o <= w; o += 2) {
+          var c = t < 0.3 ? cols[0] : cols[1];
+          if (o < -w + 2.5 && t > 0.25) c = cols[2];
+          if (o > w - 2.5) c = cols[0];
+          trect(g, Math.round(bx + nx * o) - 1, Math.round(by + ny * o) - 1, 2, 2, c);
+        }
+        if (s > 0 && s < steps - 1)
+          trect(g, Math.round(bx - nx) - 1, Math.round(by - ny) - 1, 2, 2, cols[2]);
+      }
+    }
+    /* One petal: pale at the base, full colour through the middle,
+       darker rim so it reads against the foliage behind it. */
+    function paintPetal(g, cx, cy, len, wid, ang, sch) {
+      var dx = Math.cos(ang), dy = Math.sin(ang);
+      var nx = -dy, ny = dx;
+      var steps = Math.max(3, Math.round(len / 2));
+      for (var s = 0; s < steps; s++) {
+        var t = steps === 1 ? 1 : s / (steps - 1);
+        var w = wid * Math.sin(Math.PI * (0.08 + 0.86 * t));
+        if (w < 1.4) w = 1.4;
+        var bx = cx + dx * len * t, by = cy + dy * len * t;
+        for (var o = -w; o <= w; o += 2) {
+          var c = t < 0.32 ? sch.light : sch.petal;
+          if (o >= -2.5 && o <= 0 && t >= 0.32) c = sch.light;
+          if (Math.abs(o) > w - 1.6 || t > 0.92) c = sch.dark;
+          trect(g, Math.round(bx + nx * o) - 1, Math.round(by + ny * o) - 1, 2, 2, c);
+        }
+      }
+    }
+    function paintBloom(g, cx, cy, r, sch, seed, salt) {
+      var i, ang;
+      var rot = hashF(seed, salt, 401) * Math.PI;
+      if (sch.type === "cluster") { /* hydrangea head of tiny florets */
+        var offs = [[0, 0], [-0.55, -0.3], [0.55, -0.3], [-0.42, 0.45],
+                    [0.42, 0.45], [0, -0.68], [0, 0.68]];
+        for (i = 0; i < offs.length; i++) {
+          var fx = cx + offs[i][0] * r, fy = cy + offs[i][1] * r;
+          var fr = r * 0.44;
+          for (var p = 0; p < 4; p++)
+            paintPetal(g, fx, fy, fr, fr * 0.58, rot + p * Math.PI / 2 + 0.4, sch);
+          trect(g, fx - 1.5, fy - 1.5, 3, 3, sch.center);
+          trect(g, fx - 1, fy - 1, 2, 2, sch.heart);
+        }
+        return;
+      }
+      var n = sch.type === "daisy" ? 8 : sch.type === "marigold" ? 9 : 5;
+      var wid = r * (sch.type === "daisy" ? 0.32 : sch.type === "marigold" ? 0.40 : 0.50);
+      for (i = 0; i < n; i++) {
+        ang = rot + i / n * Math.PI * 2;
+        paintPetal(g, cx, cy, r, wid, ang, sch);
+      }
+      if (sch.type === "marigold") /* second, tighter ring of petals */
+        for (i = 0; i < n - 2; i++) {
+          ang = rot + 0.35 + i / (n - 2) * Math.PI * 2;
+          paintPetal(g, cx, cy, r * 0.62, wid * 0.8, ang, sch);
+        }
+      /* centre disc with speckled heart and a top-left glint */
+      var cr = Math.max(2.2, r * (sch.type === "pansy" ? 0.38 : 0.32));
+      var centerCol = sch.type === "pansy" ? sch.dark : sch.center;
+      for (var dy = -cr; dy <= cr; dy += 2) {
+        var hw = Math.sqrt(Math.max(0, cr * cr - dy * dy));
+        trect(g, cx - hw, cy + dy - 1, hw * 2, 2, centerCol);
+      }
+      for (i = 0; i < 5; i++)
+        trect(g, cx + (hashF(seed, salt * 7 + i, 402) - 0.5) * cr * 1.3,
+              cy + (hashF(seed, salt * 11 + i, 403) - 0.5) * cr * 1.3, 2, 2, sch.heart);
+      trect(g, cx - cr * 0.55, cy - cr * 0.7, 2, 2, "rgba(255,255,255,.55)");
+    }
+    /* A closed bud: teardrop of folded petals over a green sepal. */
+    function paintBud(g, cx, cy, r, sch) {
+      for (var dy = -r; dy <= r; dy += 2) {
+        var f = (dy + r) / (2 * r);
+        var hw = r * 0.66 * Math.sin(Math.PI * (0.12 + 0.76 * f));
+        if (hw < 1.2) hw = 1.2;
+        trect(g, cx - hw, cy + dy - 1, hw * 0.55, 2, sch.light);
+        trect(g, cx - hw * 0.45, cy + dy - 1, hw * 0.9, 2, sch.petal);
+        trect(g, cx + hw * 0.45, cy + dy - 1, hw * 0.55, 2, sch.dark);
+      }
+      paintLeaf(g, cx - 1, cy + r - 1, r * 1.1, 2.6, Math.PI * 0.72, LEAF_MID);
+      paintLeaf(g, cx + 1, cy + r - 1, r * 1.1, 2.6, Math.PI * 0.28, LEAF_DARK);
+    }
+    /* Thin stepped stem from a base point to a flower head. */
+    function paintStem(g, x0, y0, x1, y1) {
+      var steps = Math.max(3, Math.round(Math.hypot(x1 - x0, y1 - y0) / 2));
+      for (var s = 0; s <= steps; s++) {
+        var t = s / steps;
+        var bend = Math.sin(t * Math.PI) * 2;
+        trect(g, Math.round(x0 + (x1 - x0) * t + bend) - 1,
+              Math.round(y0 + (y1 - y0) * t) - 1, 2, 2,
+              s % 2 ? "#2e7d32" : "#256b2a");
+      }
+    }
+    /* The mulched bed the pot stands in: rich dark soil, bark chips,
+       pebbles and granules. No per-tile border, so a run of pots
+       shares one continuous bed; the plank edging is drawn where
+       the bed meets grass or path. */
+    function paintFlowerGround(g, seed) {
+      trect(g, 0, 0, TILE, TILE, "#45301d");
+      var i, x, y;
+      for (i = 0; i < 26; i++) { /* mottled soil light and shade */
+        x = Math.floor(hashF(seed, i, 421) * 40);
+        y = Math.floor(hashF(i, seed, 422) * 42);
+        var w = 7 + Math.floor(hashF(seed, i, 423) * 9);
+        trect(g, x, y, w, 4, i % 2 ? "rgba(26,16,8,.30)" : "rgba(138,98,56,.20)");
+        trect(g, x + 2, y - 2, w - 4, 2, i % 2 ? "rgba(26,16,8,.18)" : "rgba(138,98,56,.12)");
+      }
+      /* warm pool of light where the pot will stand */
+      trect(g, 10, 12, 28, 24, "rgba(255,220,160,.05)");
+      trect(g, 14, 8, 20, 32, "rgba(255,220,160,.05)");
+      var chips = ["#6b4a2f", "#8a6238", "#54381f", "#a87c4a", "#402a16"];
+      for (i = 0; i < 48; i++) { /* bark mulch chips */
+        x = Math.floor(hashF(seed, i, 424) * 42);
+        y = Math.floor(hashF(i, seed, 425) * 45);
+        var cw = 5 + Math.floor(hashF(seed, i, 426) * 5);
+        var chip = chips[Math.floor(hashF(seed + i, i, 427) * chips.length)];
+        if (hashF(seed, i, 428) < 0.72) {
+          trect(g, x, y, cw, 3, chip);
+          trect(g, x, y, cw, 1, "rgba(255,230,190,.16)");
+        } else {
+          trect(g, x, y, 3, cw, chip);
+          trect(g, x, y, 1, cw, "rgba(255,230,190,.16)");
+        }
+      }
+      for (i = 0; i < 22; i++) { /* soil granules */
+        x = Math.floor(hashF(seed, i, 431) * 46);
+        y = Math.floor(hashF(i, seed, 432) * 46);
+        trect(g, x, y, 2, 2, i % 3 === 0 ? "#2e1e10" : "#7a5a38");
+      }
+      for (i = 0; i < 4; i++) { /* small pebbles */
+        x = 4 + Math.floor(hashF(seed, i, 433) * 38);
+        y = 4 + Math.floor(hashF(i, seed, 434) * 38);
+        trect(g, x, y, 5, 4, "#9a8a76");
+        trect(g, x, y, 3, 2, "#c9bda6");
+        trect(g, x + 3, y + 2, 2, 2, "#6e5f4c");
+      }
+    }
+    /* The pot itself on its 60px overlay. Returns the animated
+       accents (two swaying blooms and a sparkle point) in tile
+       coordinates. */
+    function paintFlowerPot(g, seed) {
+      var style = POT_STYLES[Math.floor(hashF(seed, 1, 411) * POT_STYLES.length)];
+      var sch = BLOOM_SCHEMES[Math.floor(hashF(seed, 2, 412) * BLOOM_SCHEMES.length)];
+      var shape = Math.floor(hashF(seed, 3, 413) * 3);
+      var cx = 30 + (hashF(seed, 4, 414) - 0.5) * 4;
+      var rimW = [36, 41, 32][shape];
+      var rimY = [27, 31, 23][shape];
+      var baseHalf = [10.5, 13, 9][shape];
+      var botY = 48;
+      var i, x, y;
+      function halfAt(yy) {
+        var f = (yy - (rimY + 7)) / Math.max(1, botY - rimY - 7);
+        f = Math.max(0, Math.min(1, f));
+        return (rimW / 2 - 2) + (baseHalf - (rimW / 2 - 2)) * f;
+      }
+      /* soft stepped shadow, thrown down-right */
+      trect(g, cx - 19, 46, 42, 3, "rgba(20,12,6,.20)");
+      trect(g, cx - 16, 49, 38, 4, "rgba(20,12,6,.34)");
+      trect(g, cx - 11, 53, 28, 3, "rgba(20,12,6,.22)");
+      /* saucer */
+      for (y = botY; y <= botY + 4; y += 2) {
+        var sh = baseHalf + 6.5 - (y - botY) * 0.8;
+        trect(g, cx - sh, y, sh * 0.4, 2, style.light);
+        trect(g, cx - sh * 0.6, y, sh * 1.15, 2, style.body);
+        trect(g, cx + sh * 0.55, y, sh * 0.45, 2, style.dark);
+      }
+      trect(g, cx - baseHalf - 6.5, botY, (baseHalf + 6.5) * 2, 2, "rgba(255,255,255,.28)");
+      trect(g, cx - baseHalf, botY - 1, baseHalf * 2, 2, "rgba(0,0,0,.30)");
+      /* tapered body: sunlit left, shaded right */
+      for (y = rimY + 7; y < botY; y += 2) {
+        var half = halfAt(y);
+        trect(g, cx - half, y, half * 0.38, 2, style.light);
+        trect(g, cx - half * 0.62, y, half * 1.3, 2, style.body);
+        trect(g, cx + half * 0.68, y, half * 0.32, 2, style.dark);
+        trect(g, cx - half, y, 2, 2, "rgba(255,255,255,.30)");
+        trect(g, cx + half - 2, y, 2, 2, "rgba(0,0,0,.22)");
+      }
+      if (style.stripe) { /* painted band under the rim */
+        var sy = rimY + 10, shalf = halfAt(sy + 2);
+        trect(g, cx - shalf, sy, shalf * 2, 4, style.stripe);
+        trect(g, cx + shalf * 0.55, sy, shalf * 0.45, 4, "rgba(0,0,0,.16)");
+        trect(g, cx - shalf, sy, shalf * 0.3, 4, "rgba(255,255,255,.30)");
+      }
+      /* thrown-clay ridges */
+      [botY - 5].forEach(function (ry) {
+        if (ry <= rimY + 8 || ry >= botY - 2) return;
+        var rh = halfAt(ry);
+        trect(g, cx - rh, ry, rh * 2, 2, "rgba(0,0,0,.20)");
+        trect(g, cx - rh, ry + 2, rh * 2, 1, "rgba(255,255,255,.22)");
+      });
+      for (i = 0; i < 26; i++) { /* clay speckle */
+        y = rimY + 8 + hashF(seed, i, 441) * (botY - rimY - 10);
+        x = cx + (hashF(i, seed, 442) - 0.5) * 2 * (halfAt(y) - 2);
+        trect(g, x, y, 2, 2, i % 2 ? "rgba(0,0,0,.16)" : "rgba(255,255,255,.20)");
+      }
+      /* soil surface inside the rim, back rim arc behind it */
+      trect(g, cx - rimW / 2 + 1, rimY - 4, rimW - 2, 3, style.dark);
+      trect(g, cx - rimW / 2 + 3, rimY - 5, rimW - 6, 2, style.rim);
+      for (var dy = -5; dy <= 5; dy += 2) {
+        var hw = (rimW / 2 - 2) * Math.sqrt(Math.max(0, 1 - (dy / 6) * (dy / 6)));
+        trect(g, cx - hw, rimY + 2 + dy - 1, hw * 2, 2, dy < 0 ? "#54381f" : "#3a2817");
+      }
+      for (i = 0; i < 16; i++) { /* soil granules in the pot */
+        x = cx + (hashF(seed, i, 443) - 0.5) * (rimW - 12);
+        y = rimY - 1 + hashF(i, seed, 444) * 6;
+        trect(g, x, y, 2, 2, i % 2 ? "#2e1e10" : "#7a5a38");
+      }
+      /* foliage mound, back layer first */
+      var my = rimY - 3;
+      for (i = 0; i < 12; i++) {
+        var ang = -Math.PI / 2 + (i / 11 - 0.5) * 2.3 + (hashF(seed, i, 451) - 0.5) * 0.35;
+        paintLeaf(g, cx + (hashF(seed, i, 452) - 0.5) * 15, my + 4 + hashF(i, seed, 453) * 4,
+          14 + hashF(seed, i, 454) * 6, 6 + hashF(seed, i, 455) * 2, ang, LEAF_DARK);
+      }
+      for (i = 0; i < 10; i++) { /* mid layer */
+        ang = -Math.PI / 2 + (i / 9 - 0.5) * 2.5 + (hashF(seed, i, 456) - 0.5) * 0.4;
+        paintLeaf(g, cx + (hashF(seed, i, 457) - 0.5) * 17, my + 5 + hashF(i, seed, 458) * 4,
+          12 + hashF(seed, i, 459) * 5, 5.5 + hashF(seed, i, 460) * 2, ang, LEAF_MID);
+      }
+      /* hero bloom and its companions */
+      var hx = cx + (hashF(seed, 7, 463) - 0.5) * 11;
+      var hy = Math.max(9, rimY - 12 + (hashF(seed, 8, 464) - 0.5) * 4);
+      paintBloom(g, hx, hy, 7.6 + hashF(seed, 9, 465) * 1.2, sch, seed, 63);
+      var spots = [[-14, -6], [14, -7], [-8, -16]];
+      for (i = 0; i < spots.length; i++) {
+        x = cx + spots[i][0] + (hashF(seed, i, 466) - 0.5) * 5;
+        y = Math.max(7, rimY + spots[i][1] + (hashF(i, seed, 467) - 0.5) * 4);
+        paintBloom(g, x, y, 5.6 + hashF(seed, i, 468) * 1.1, sch, seed, 64 + i);
+      }
+      /* buds on stems at the edges of the mound */
+      var budSpots = [[18, -13], [5, -20]];
+      for (i = 0; i < budSpots.length; i++) {
+        x = cx + budSpots[i][0] + (hashF(seed, i, 471) - 0.5) * 4;
+        y = Math.max(7, rimY + budSpots[i][1] + (hashF(i, seed, 472) - 0.5) * 3);
+        paintStem(g, cx + budSpots[i][0] * 0.45, my + 3, x, y + 4);
+        paintBud(g, x, y, 4 + hashF(seed, i, 473) * 1.2, sch);
+      }
+      /* bright front leaves spilling toward the rim */
+      for (i = 0; i < 7; i++) {
+        var fx = cx + (i / 6 - 0.5) * (rimW - 6) + (hashF(seed, i, 481) - 0.5) * 4;
+        ang = -Math.PI / 2 + (i / 6 - 0.5) * 2.9 + (hashF(seed, i, 482) - 0.5) * 0.3;
+        paintLeaf(g, fx, rimY + 2, 9 + hashF(seed, i, 483) * 4,
+          4.5 + hashF(seed, i, 484) * 1.5, ang, LEAF_BRIGHT);
+      }
+      /* front rim band over the leaf bases and soil front */
+      for (y = rimY + 2; y <= rimY + 8; y += 2) {
+        var rhalf = rimW / 2 - (y === rimY + 2 || y === rimY + 8 ? 2 : 0);
+        trect(g, cx - rhalf, y, rhalf * 0.38, 2, style.light);
+        trect(g, cx - rhalf * 0.62, y, rhalf * 1.3, 2, style.rim);
+        trect(g, cx + rhalf * 0.68, y, rhalf * 0.32, 2, style.dark);
+      }
+      trect(g, cx - rimW / 2 + 2, rimY + 2, rimW - 4, 2, "rgba(255,255,255,.38)");
+      trect(g, cx - rimW / 2 + 1, rimY + 9, rimW - 2, 2, "rgba(0,0,0,.28)");
+      for (i = 0; i < 10; i++) { /* rim speckle */
+        x = cx + (hashF(seed, i, 485) - 0.5) * (rimW - 6);
+        trect(g, x, rimY + 3 + hashF(i, seed, 486) * 5, 2, 2,
+          i % 2 ? "rgba(0,0,0,.15)" : "rgba(255,255,255,.22)");
+      }
+      /* one trailing vine over the rim, down the pot's face */
+      var side = hashF(seed, 11, 491) < 0.5 ? -1 : 1;
+      var vx0 = cx + side * (rimW / 2 - 5), vy0 = rimY + 7;
+      var vlen = 13 + hashF(seed, 12, 492) * 5;
+      for (i = 0; i <= 7; i++) {
+        var t = i / 7;
+        x = vx0 - side * t * 4 + Math.sin(t * 4.2) * 2;
+        y = vy0 + t * vlen;
+        trect(g, x - 1, y - 1, 2, 2, "#256b2a");
+        if (i > 0 && i < 7)
+          paintLeaf(g, x, y, 6.5 + hashF(seed, i, 493) * 2.5, 3.4,
+            (side < 0 ? Math.PI : 0) + (i % 2 ? 0.85 : -0.55) * side * -1,
+            i % 2 ? LEAF_BRIGHT : LEAF_MID);
+      }
+      paintBud(g, vx0 - side * 4, vy0 + vlen + 3, 3.4, sch);
+      /* two upper blooms kept live so they can sway */
+      var accents = [];
+      [-1, 1].forEach(function (s2, idx) {
+        var ax = cx + s2 * (14 + hashF(seed, idx, 496) * 4);
+        var ay = Math.max(8, rimY - 17 + (hashF(seed, idx, 497) - 0.5) * 4);
+        accents.push({
+          x: ax - 6, y: ay - 6,
+          bx: cx + s2 * 7 - 6, by: my + 2 - 6,
+          r: 4.8 + hashF(seed, idx, 498) * 0.8,
+          sch: sch, seed: seed, salt: 71 + idx,
+          phase: hashF(seed, idx, 499) * 6.28
+        });
+      });
+      return { accents: accents, sparkle: { x: hx - 6, y: hy - 6 } };
+    }
+    /* Flower pots over the tile bases and tall-grass spill, under
+       the ambient light, telegraphs and sprites. The two accent
+       blooms per pot sway gently; an occasional dew sparkle catches
+       the hero bloom. */
+    function drawFlowers(now) {
+      for (var y = 0; y < ROWS; y++) {
+        for (var x = 0; x < COLS; x++) {
+          if (data.tiles[y][x] !== "F") continue;
+          var ox = x * TILE, oy = y * TILE;
+          ctx.drawImage(grassArt.flowerTop[y][x], ox - 6, oy - 6);
+          var info = grassArt.flowerAccents[y][x];
+          if (!info) continue;
+          info.accents.forEach(function (a) {
+            var sway = reducedMotion ? 0 :
+              Math.round(Math.sin(now / 850 + a.phase + x * 0.7 + y * 1.1) * 1.6);
+            paintStem(ctx, ox + a.bx, oy + a.by, ox + a.x + sway, oy + a.y + a.r * 0.7);
+            paintBloom(ctx, ox + a.x + sway, oy + a.y, a.r, a.sch, a.seed, a.salt);
+          });
+          if (!reducedMotion &&
+              Math.sin(now / 620 + x * 2.3 + y * 3.7) > 0.96) {
+            sparkle(ox + info.sparkle.x + 5, oy + info.sparkle.y - 4,
+              4, "rgba(255,255,240,.6)");
+          }
+        }
+      }
+    }
+    /* ---- grass: the heart of the board, painted per tile position
+       (seeded by level + x + y) so no two tiles ever repeat as a
+       stamp. Tall grass is two layers: a dark shadowed ground, then
+       a transparent overlay of blade tufts on a 60px canvas (6px
+       margin) so blades spill over tile edges and front rows overlap
+       the tile behind, giving real depth. Mowed grass is fine short
+       turf in alternating stripes. ---- */
+    var TALL_PALETTES = [
+      { dark: "#1c4a24", mid: "#2e7d32", bright: "#4aa832", tip: "#a8e063" },
+      { dark: "#205428", mid: "#3a8a34", bright: "#63bb45", tip: "#c4ec8a" },
+      { dark: "#17401d", mid: "#256b2a", bright: "#3f9142", tip: "#8fd35c" }
+    ];
+    /* One tapered blade: 2px steps curving toward its lean, dark at
+       the root, bright where the tip catches the light. */
+    function paintBlade(g, bx, by, h, lean, w0, cols) {
+      var steps = Math.max(3, Math.round(h / 2));
+      for (var s = 0; s < steps; s++) {
+        var t = steps === 1 ? 1 : s / (steps - 1);
+        var xx = Math.round(bx + lean * t * t);
+        var w = t < 0.35 ? w0 : 2;
+        var c = t < 0.28 ? cols[0] : t < 0.62 ? cols[1] : t < 0.92 ? cols[2] : cols[3];
+        trect(g, xx - Math.floor(w / 2), by - (s + 1) * 2, w, 2, c);
+      }
+    }
+    /* A fan of blades from one root point, centre blades tallest. */
+    function paintTuft(g, cx, cy, h, tier, seed, salt) {
+      var pal = TALL_PALETTES[Math.floor(hash2(seed, salt, 201) * 3)];
+      var cols = tier === 0 ? [pal.dark, pal.dark, pal.mid, pal.mid]
+        : tier === 1 ? [pal.dark, pal.mid, pal.mid, pal.bright]
+        : [pal.dark, pal.mid, pal.bright, pal.tip];
+      /* root shadow */
+      trect(g, cx - 6, cy - 2, 12, 3, "rgba(10,36,14,.32)");
+      trect(g, cx - 3, cy + 1, 7, 2, "rgba(10,36,14,.22)");
+      var blades = 6 + Math.floor(hash2(seed, salt, 202) * 3);
+      for (var b = 0; b < blades; b++) {
+        var f = blades === 1 ? 0 : b / (blades - 1) - 0.5;   /* -0.5..0.5 */
+        var lean = f * 19 + (hash2(seed, salt * 7 + b, 203) - 0.5) * 5;
+        var bh = h * (1 - Math.abs(f) * 0.42) *
+          (0.8 + hash2(seed, salt * 13 + b, 204) * 0.42);
+        var bx = cx + f * 8 + (hash2(seed, salt * 17 + b, 205) - 0.5) * 3;
+        /* only some blades get the pale sunlit tip, else speckle */
+        var bc = hash2(seed, salt * 19 + b, 206) < 0.45
+          ? cols : [cols[0], cols[1], cols[2], cols[2]];
+        paintBlade(g, bx, cy, bh, lean, tier === 2 ? 3 : 2, bc);
+      }
+    }
+    function paintTallGround(g, seed) {
+      /* deep shadowed earth under the blades; no bands, so tile rows
+         never stripe across the board */
+      trect(g, 0, 0, TILE, TILE, "#214f27");
+      var i, x, y;
+      for (i = 0; i < 30; i++) { /* mottled light and shade clumps */
+        x = Math.floor(hash2(seed, i, 211) * 42);
+        y = Math.floor(hash2(i, seed, 212) * 42);
+        var w = 6 + Math.floor(hash2(seed, i, 213) * 8);
+        trect(g, x, y, w, 4, i % 2 ? "rgba(10,36,14,.28)" : "rgba(111,188,69,.13)");
+        trect(g, x + 2, y - 2, w - 4, 2, i % 2 ? "rgba(10,36,14,.18)" : "rgba(111,188,69,.09)");
+      }
+      for (i = 0; i < 16; i++) { /* soil and root specks */
+        x = Math.floor(hash2(seed, i, 214) * 46);
+        y = 6 + Math.floor(hash2(i, seed, 215) * 40);
+        trect(g, x, y, 2, 2, i % 3 === 0 ? "#54381f" : "rgba(10,36,14,.4)");
+      }
+    }
+    function paintTallTufts(g, seed, nb) {
+      /* Rows back to front; front rows taller, brighter, wider blades.
+         Row offsets and heights jitter per tile so rows never line up
+         into stripes across the lawn. Coordinates include the 6px
+         overlay margin. Tufts keep off hedge neighbours so the border
+         hedge stays a readable frame, but spill freely onto paths,
+         beds and fresh-cut turf. */
+      var yOff = (hash2(seed, 3, 220) - 0.5) * 7;
+      var rows = [
+        { y: 16, h: 14, n: 3, tier: 0 },
+        { y: 25, h: 16, n: 4, tier: 0 },
+        { y: 34, h: 18, n: 3, tier: 1 },
+        { y: 43, h: 20, n: 4, tier: 1 },
+        { y: 52, h: 21, n: 3, tier: 2 },
+        { y: 58, h: 12, n: 4, tier: 2 }
+      ];
+      var salt = 0;
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        for (var i = 0; i < row.n; i++) {
+          salt++;
+          var cx = 4 + (i + 0.5) * (52 / row.n) +
+            (hash2(seed, salt, 221) - 0.5) * 12;
+          var cy = row.y + yOff + (hash2(seed, salt, 222) - 0.5) * 9;
+          var h = row.h * (0.85 + hash2(seed, salt, 223) * 0.4);
+          if (nb.w === "#") cx = Math.max(cx, 15);
+          if (nb.e === "#") cx = Math.min(cx, 45);
+          if (nb.n === "#") cy = Math.max(cy, 21);
+          if (nb.s === "#") cy = Math.min(cy, 50);
+          paintTuft(g, cx, cy, h, row.tier, seed, salt);
+        }
+      }
+      var j, x, y;
+      for (j = 0; j < 3; j++) { /* sparse seed heads on thin stems */
+        if (hash2(seed, j, 231) < 0.62) continue;
+        x = 10 + hash2(seed, j, 232) * 40;
+        y = 26 + hash2(j, seed, 233) * 24;
+        paintBlade(g, x, y, 15, (hash2(seed, j, 234) - 0.5) * 6, 2,
+          ["#2e7d32", "#4aa832", "#8a9a3d", "#e8d98a"]);
+        trect(g, x - 1, y - 18, 3, 5, "#e8d98a");
+        trect(g, x, y - 20, 2, 3, "#f4e8b0");
+      }
+      if (hash2(seed, 7, 241) < 0.3) { /* one clover cluster, some tiles */
+        x = 12 + hash2(seed, 7, 242) * 36;
+        y = 20 + hash2(7, seed, 243) * 30;
+        trect(g, x - 4, y, 4, 4, "#57b83e"); trect(g, x + 1, y, 4, 4, "#6fbc45");
+        trect(g, x - 1, y + 4, 4, 4, "#4aa832");
+        trect(g, x - 3, y + 1, 2, 2, "#a8e063"); trect(g, x + 2, y + 1, 2, 2, "#c4ec8a");
+      }
+      if (hash2(seed, 9, 251) < 0.18) { /* one tiny wildflower, few tiles */
+        x = 12 + hash2(seed, 9, 252) * 36;
+        y = 22 + hash2(9, seed, 253) * 26;
+        paintBlade(g, x, y + 8, 10, 1, 2, ["#2e7d32", "#3f9142", "#57b83e", "#57b83e"]);
+        var fc = hash2(seed, 9, 254) < 0.5 ? "#ffffff" : "#f7c8dd";
+        trect(g, x - 4, y - 2, 4, 4, fc); trect(g, x + 1, y - 2, 4, 4, fc);
+        trect(g, x - 1, y - 5, 4, 4, fc); trect(g, x - 1, y + 1, 4, 4, fc);
+        trect(g, x - 1, y - 2, 3, 3, "#ffd94d");
+      }
+    }
+    function paintMowed(g, seed, parity) {
+      trect(g, 0, 0, TILE, TILE, parity ? "#74bd47" : "#8fd35c");
+      /* soft sheen down the stripe, stepped so it stays pixel art */
+      trect(g, 13, 0, 12, TILE, "rgba(255,255,225,.09)");
+      trect(g, 17, 0, 5, TILE, "rgba(255,255,225,.08)");
+      trect(g, 0, 0, 2, TILE, "rgba(255,255,255,.13)");   /* stripe edge light */
+      trect(g, TILE - 2, 0, 2, TILE, "rgba(20,60,20,.10)"); /* stripe edge shade */
+      var shades = parity ? ["#68ad3e", "#86cc55", "#5da336", "#93d65f"]
+                          : ["#82c854", "#a5e06e", "#74bd47", "#b5e88a"];
+      var i, x, y;
+      /* fine short-turf texture: tiny upright strokes on a jittered
+         grid so coverage is even but never mechanical */
+      for (var gy = 0; gy < 8; gy++) {
+        for (var gx = 0; gx < 8; gx++) {
+          var cell = gy * 8 + gx;
+          for (i = 0; i < 2; i++) {
+            x = gx * 6 + Math.floor(hash2(seed, cell * 2 + i, 261) * 5);
+            y = gy * 6 + Math.floor(hash2(cell * 2 + i, seed, 262) * 4);
+            trect(g, x, y, 2, hash2(seed, cell + i, 263) < 0.3 ? 5 : 3,
+              shades[Math.floor(hash2(seed, cell * 3 + i, 264) * shades.length)]);
+          }
+        }
+      }
+      for (i = 0; i < 4; i++) /* faint roller lines */
+        trect(g, 0, 8 + i * 12 + Math.floor(hash2(seed, i, 265) * 3), TILE, 2,
+          "rgba(20,60,20,.05)");
+      for (i = 0; i < 7; i++) { /* scattered clippings */
+        x = 3 + Math.floor(hash2(seed, i, 271) * 42);
+        y = 3 + Math.floor(hash2(i, seed, 272) * 42);
+        if (i % 2) trect(g, x, y, 4, 2, "#cdeeb0");
+        else trect(g, x, y, 2, 4, "#dff5c0");
+      }
+      if (hash2(seed, 5, 281) < 0.3) { /* occasional clover in the turf */
+        x = 8 + hash2(seed, 5, 282) * 32;
+        y = 8 + hash2(5, seed, 283) * 32;
+        trect(g, x - 3, y, 3, 3, "#57b83e"); trect(g, x + 1, y, 3, 3, "#6fbc45");
+        trect(g, x - 1, y + 3, 3, 3, "#4aa832");
+      }
+    }
+    var TILE_ART = {
+      hedge: [0, 1, 2].map(function (s) { return makeTileArt(paintHedge, s * 7 + 1); }),
+      path: [0, 1, 2].map(function (s) { return makeTileArt(paintPath, s * 5 + 2); })
+    };
+    /* Per-position grass and flower-pot art for the current level,
+       cached per level so resets and revisits are instant and the
+       lawn never changes its face between visits. */
+    var grassArt = null, grassArtCache = {};
+    function buildGrassArt() {
+      if (grassArtCache[levelIndex]) { grassArt = grassArtCache[levelIndex]; return; }
+      var art = { ground: [], tufts: [], mowed: [], flowerGround: [], flowerTop: [], flowerAccents: [] };
+      for (var y = 0; y < ROWS; y++) {
+        art.ground.push([]); art.tufts.push([]); art.mowed.push([]);
+        art.flowerGround.push([]); art.flowerTop.push([]); art.flowerAccents.push([]);
+        for (var x = 0; x < COLS; x++) {
+          var t = data.tiles[y][x];
+          var seed = levelIndex * 7919 + y * 131 + x * 17 + 3;
+          if (t === "g" || t === "T" || t === "R") {
+            art.ground[y].push(makeTileArt(paintTallGround, seed));
+            var c = document.createElement("canvas");
+            c.width = TILE + 12; c.height = TILE + 12;
+            paintTallTufts(c.getContext("2d"), seed, {
+              n: tileAt(data, x, y - 1), s: tileAt(data, x, y + 1),
+              w: tileAt(data, x - 1, y), e: tileAt(data, x + 1, y)
+            });
+            art.tufts[y].push(c);
+          } else { art.ground[y].push(null); art.tufts[y].push(null); }
+          if (t === "g" || t === "S") {
+            art.mowed[y].push(makeTileArt(function (g, s) {
+              paintMowed(g, s, x % 2);
+            }, seed + 5000));
+          } else art.mowed[y].push(null);
+          if (t === "F") {
+            art.flowerGround[y].push(makeTileArt(paintFlowerGround, seed + 9000));
+            var fc = document.createElement("canvas");
+            fc.width = TILE + 12; fc.height = TILE + 12;
+            art.flowerAccents[y].push(paintFlowerPot(fc.getContext("2d"), seed + 9000));
+            art.flowerTop[y].push(fc);
+          } else {
+            art.flowerGround[y].push(null);
+            art.flowerTop[y].push(null);
+            art.flowerAccents[y].push(null);
+          }
+        }
+      }
+      grassArtCache[levelIndex] = art;
+      grassArt = art;
+    }
+
+    function tileAt(data, x, y) {
+      if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return "#";
+      return data.tiles[y][x];
+    }
+    function isTallAt(data, state, x, y, hideMowKey) {
+      return tileAt(data, x, y) === "g" &&
+        (!state.mowed[key(x, y)] || key(x, y) === hideMowKey);
+    }
+
+    function drawTile(data, state, x, y, now, hideMowKey) {
+      var ox = x * TILE, oy = y * TILE;
+      var t = data.tiles[y][x];
+      var art = null;
+      if (t === "#") art = TILE_ART.hedge[(x + y) % 3];
+      else if (t === ".") art = TILE_ART.path[(x + 2 * y) % 3];
+      else if (t === "F") art = grassArt.flowerGround[y][x];
+      else if (t === "T" || t === "R") art = grassArt.ground[y][x];
+      else if (t === "g" && isTallAt(data, state, x, y, hideMowKey)) {
+        art = grassArt.ground[y][x];
+      } else art = grassArt.mowed[y][x];
+      ctx.drawImage(art, ox, oy);
+
+      var d, nx, ny;
+      if (t === "#") {
+        /* sunlit rim where the hedge meets the lawn */
+        for (d = 0; d < 4; d++) {
+          nx = x + DIRS[d].x; ny = y + DIRS[d].y;
+          if (tileAt(data, nx, ny) === "#") continue;
+          if (d === 0) px(ox, oy, TILE, 3, "rgba(168,224,99,.38)");
+          if (d === 2) px(ox, oy + TILE - 3, TILE, 3, "rgba(0,0,0,.30)");
+          if (d === 3) px(ox, oy, 3, TILE, "rgba(168,224,99,.26)");
+          if (d === 1) px(ox + TILE - 3, oy, 3, TILE, "rgba(0,0,0,.22)");
+        }
+        return;
+      }
+      if (t === "F") {
+        /* Plank edging where the mulched bed meets grass or path:
+           sunlit top and left faces, shaded bottom and right, wood
+           grain streaks, an inner shadow line, and a capped post
+           with a nail at each outer corner. The pot overlay draws
+           over the inner edge, so the pot sits inside its bed. */
+        var open = [0, 1, 2, 3].map(function (dd) {
+          return tileAt(data, x + DIRS[dd].x, y + DIRS[dd].y) !== "F";
+        });
+        var gi;
+        if (open[0]) {
+          px(ox, oy, TILE, 6, "#8a5a33"); px(ox, oy, TILE, 2, "#c99a5f");
+          px(ox, oy + 6, TILE, 2, "rgba(0,0,0,.35)");
+          for (gi = 0; gi < 5; gi++)
+            px(ox + 4 + hashF(x, y, 501 + gi) * 36, oy + 3 + (gi % 2), 7, 1, "rgba(70,44,20,.55)");
+        }
+        if (open[2]) {
+          px(ox, oy + TILE - 6, TILE, 6, "#6e4525"); px(ox, oy + TILE - 6, TILE, 2, "#8a5a33");
+          px(ox, oy + TILE - 8, TILE, 2, "rgba(0,0,0,.35)");
+          for (gi = 0; gi < 5; gi++)
+            px(ox + 4 + hashF(x, y, 511 + gi) * 36, oy + TILE - 4 + (gi % 2), 7, 1, "rgba(40,24,10,.55)");
+        }
+        if (open[3]) {
+          px(ox, oy, 6, TILE, "#8a5a33"); px(ox, oy, 2, TILE, "#c99a5f");
+          px(ox + 6, oy, 2, TILE, "rgba(0,0,0,.35)");
+          for (gi = 0; gi < 5; gi++)
+            px(ox + 3 + (gi % 2), oy + 4 + hashF(y, x, 521 + gi) * 36, 1, 7, "rgba(70,44,20,.55)");
+        }
+        if (open[1]) {
+          px(ox + TILE - 6, oy, 6, TILE, "#6e4525"); px(ox + TILE - 6, oy, 2, TILE, "#8a5a33");
+          px(ox + TILE - 8, oy, 2, TILE, "rgba(0,0,0,.35)");
+          for (gi = 0; gi < 5; gi++)
+            px(ox + TILE - 4 + (gi % 2), oy + 4 + hashF(y, x, 531 + gi) * 36, 1, 7, "rgba(40,24,10,.55)");
+        }
+        var corners = [
+          [open[0] && open[3], ox, oy], [open[0] && open[1], ox + TILE - 9, oy],
+          [open[2] && open[3], ox, oy + TILE - 9], [open[2] && open[1], ox + TILE - 9, oy + TILE - 9]
+        ];
+        corners.forEach(function (cn) {
+          if (!cn[0]) return;
+          px(cn[1], cn[2], 9, 9, "#7a4e2a");
+          px(cn[1], cn[2], 9, 3, "#c99a5f");
+          px(cn[1], cn[2], 3, 9, "#b07a45");
+          px(cn[1] + 6, cn[2] + 3, 3, 6, "rgba(0,0,0,.25)");
+          px(cn[1] + 4, cn[2] + 4, 2, 2, "#4b5563");
+        });
+        return;
+      }
+      if (t === "g" && isTallAt(data, state, x, y, hideMowKey)) return;
+      if (t === "g" || t === "S") {
+        /* Crisp cut edge where mowed lawn meets tall grass: a dark
+           shadow line the tall blades cast, a pale rim of fresh-cut
+           turf inside it, and stubble flecks along the line. The
+           tuft overlay spills a few blades over it, so it reads as
+           a real mowing boundary, not a grid line. */
+        for (d = 0; d < 4; d++) {
+          nx = x + DIRS[d].x; ny = y + DIRS[d].y;
+          if (!isTallAt(data, state, nx, ny, hideMowKey)) continue;
+          var s;
+          if (d === 0) {
+            px(ox, oy, TILE, 3, "rgba(20,58,24,.55)");
+            px(ox, oy + 3, TILE, 2, "rgba(220,245,180,.5)");
+            for (s = 0; s < 8; s++)
+              if (hash2(x * 4 + s, y, 291) < 0.7)
+                px(ox + 3 + s * 6, oy + 6, 2, 3, "#68ad3e");
+          }
+          if (d === 2) {
+            px(ox, oy + TILE - 3, TILE, 3, "rgba(20,58,24,.55)");
+            px(ox, oy + TILE - 5, TILE, 2, "rgba(220,245,180,.5)");
+            for (s = 0; s < 8; s++)
+              if (hash2(x * 4 + s, y, 292) < 0.7)
+                px(ox + 3 + s * 6, oy + TILE - 9, 2, 3, "#68ad3e");
+          }
+          if (d === 3) {
+            px(ox, oy, 3, TILE, "rgba(20,58,24,.55)");
+            px(ox + 3, oy, 2, TILE, "rgba(220,245,180,.5)");
+            for (s = 0; s < 8; s++)
+              if (hash2(x, y * 4 + s, 293) < 0.7)
+                px(ox + 6, oy + 3 + s * 6, 3, 2, "#68ad3e");
+          }
+          if (d === 1) {
+            px(ox + TILE - 3, oy, 3, TILE, "rgba(20,58,24,.55)");
+            px(ox + TILE - 5, oy, 2, TILE, "rgba(220,245,180,.5)");
+            for (s = 0; s < 8; s++)
+              if (hash2(x, y * 4 + s, 294) < 0.7)
+                px(ox + TILE - 9, oy + 3 + s * 6, 3, 2, "#68ad3e");
+          }
+        }
+        if (t === "S") { /* damp soil ring under the sprinkler */
+          px(ox + 9, oy + 12, 30, 24, "rgba(84,56,31,.30)");
+          px(ox + 12, oy + 9, 24, 30, "rgba(84,56,31,.30)");
+          px(ox + 12, oy + 30, 24, 6, "rgba(22,105,220,.22)");
+        }
+      }
+    }
+    /* Tall-grass tuft overlays, drawn after every tile base in row
+       order so front rows overlap the tile behind and blades spill
+       organically onto paths, beds and fresh-cut turf. Two seeded
+       foreground tufts per tile sway as a breeze wave crosses the
+       lawn. Telegraphs and sprites draw later, always on top. */
+    function drawTallGrass(now, hideMowKey) {
+      for (var y = 0; y < ROWS; y++) {
+        for (var x = 0; x < COLS; x++) {
+          var t = data.tiles[y][x];
+          if (!(t === "T" || t === "R" || isTallAt(data, state, x, y, hideMowKey)))
+            continue;
+          var ox = x * TILE, oy = y * TILE;
+          ctx.drawImage(grassArt.tufts[y][x], ox - 6, oy - 6);
+          if (reducedMotion || t === "T" || t === "R") continue;
+          var sway = Math.round(Math.sin(
+            now / 720 - (x * 0.55 + y * 0.85) + hash2(x, y, 301) * 1.6)) * 2;
+          for (var i = 0; i < 2; i++) {
+            var bx = ox + 11 + hash2(x, y, 302 + i) * 26;
+            var by = oy + 40 + hash2(y, x, 304 + i) * 7;
+            for (var b = -2; b <= 2; b++) {
+              paintBlade(ctx, bx + b * 3, by,
+                15 - Math.abs(b) * 2 + hash2(x + b, y, 306 + i) * 4,
+                b * 3.5 + sway, 3,
+                ["#205428", "#3a8a34", "#63bb45", "#c4ec8a"]);
+            }
+          }
+        }
+      }
+    }
+    function drawSpriteAt(sprite, cx, cy, rot) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (rot) ctx.rotate(rot * Math.PI / 2);
+      ctx.drawImage(sprite, -27, -27, 54, 54);
+      ctx.restore();
+    }
+    /* Soft stepped-pixel ellipse shadow, offset down-right (sun up-left). */
+    function shadow(cx, cy, w, alpha) {
+      w = w || 34;
+      ctx.fillStyle = "rgba(10,40,14," + (alpha || 0.26) + ")";
+      ctx.fillRect(cx - w / 2 + 3, cy + 13, w, 6);
+      ctx.fillRect(cx - w / 2 + 9, cy + 19, w - 12, 3);
+      ctx.fillRect(cx - w / 2 + 9, cy + 10, w - 12, 3);
+    }
+    function chevron(cx, cy, dirIdx, color) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(dirIdx * Math.PI / 2);
+      ctx.fillStyle = color;
+      /* arrow pointing up, rotated into place */
+      ctx.fillRect(-3, -12, 6, 12);
+      ctx.fillRect(-9, -6, 18, 6);
+      ctx.fillRect(-6, -12, 12, 6);
+      ctx.restore();
+    }
+    /* Telegraph arrow with a dark outline so it reads on any terrain,
+       including bright mowed stripes and blue wet tiles. */
+    function chevronOutlined(cx, cy, dirIdx, color) {
+      chevron(cx - 2, cy, dirIdx, "rgba(16,44,18,.85)");
+      chevron(cx + 2, cy, dirIdx, "rgba(16,44,18,.85)");
+      chevron(cx, cy - 2, dirIdx, "rgba(16,44,18,.85)");
+      chevron(cx, cy + 2, dirIdx, "rgba(16,44,18,.85)");
+      chevron(cx, cy, dirIdx, color);
+    }
+    function sparkle(cx, cy, size, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(cx - size, cy - 1.5, size * 2, 3);
+      ctx.fillRect(cx - 1.5, cy - size, 3, size * 2);
+      ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+    }
+
+    /* Trees and rocks sit proud of their tile; drawn after the tile
+       pass (so neighbours don't clip the canopy) but before wet
+       tiles and telegraphs (so warnings always stay on top). */
+    function drawProps() {
+      for (var y = 0; y < ROWS; y++) {
+        for (var x = 0; x < COLS; x++) {
+          var t = data.tiles[y][x];
+          if (t !== "T" && t !== "R") continue;
+          var cx = x * TILE + 24, cy = y * TILE + 24;
+          shadow(cx, cy + 4, t === "T" ? 40 : 36, 0.28);
+          drawSpriteAt(t === "T" ? SPR.tree : SPR.rock, cx, cy - (t === "T" ? 4 : 0), 0);
+        }
+      }
+    }
+
+    /* A tile being sprayed right now: solid deep blue, hard outline,
+       droplet streaks streaming the way the water flies, sparkles
+       on the puddle. Stepping in fails, so it must read as already
+       wet, not as a warning. */
+    function drawWetTile(x, y, dirIdx, now, soaked) {
+      var ox = x * TILE, oy = y * TILE, d = DIRS[dirIdx];
+      var pulse = reducedMotion ? 0 : 0.05 * Math.sin(now / 220);
+      px(ox + 2, oy + 2, TILE - 4, TILE - 4, "rgba(22,105,220," + (0.60 + pulse) + ")");
+      px(ox + 2, oy + 2, TILE - 4, 6, "rgba(120,200,255,.35)");
+      ctx.strokeStyle = soaked ? "rgba(255,80,60,.98)" : "rgba(8,62,150,.95)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(ox + 3.5, oy + 3.5, TILE - 7, TILE - 7);
+      for (var i = 0; i < 7; i++) {
+        var along = 3 + ((hash2(x, y, i) * 32 + (reducedMotion ? 0 : now / 11)) % 32);
+        var perp = 7 + hash2(y, x, i + 4) * 31;
+        var dx = d.x > 0 ? ox + along : d.x < 0 ? ox + TILE - along - 7 : ox + perp;
+        var dy = d.y > 0 ? oy + along : d.y < 0 ? oy + TILE - along - 7 : oy + perp;
+        px(dx, dy, d.x ? 7 : 3, d.y ? 7 : 3, "rgba(228,248,255,.95)");
+      }
+      /* puddle sheen along the bottom edge, with a travelling sparkle */
+      px(ox + 8, oy + TILE - 9, TILE - 16, 4, "rgba(165,222,255,.55)");
+      if (!reducedMotion && Math.sin(now / 480 + hash2(x, y, 5) * 6.28) > 0.82) {
+        sparkle(ox + 12 + hash2(x, y, 6) * 24, oy + 12 + hash2(y, x, 7) * 24,
+          6, "rgba(255,255,255,.9)");
+      }
+    }
+
+    /* A tile the spray turns onto after your move: hollow and dashed,
+       nothing like the solid wet tiles, with a chevron showing the
+       way the water will fly. Dry for now, soaked if you end there. */
+    function drawNextSprayTile(x, y, dirIdx, now) {
+      var ox = x * TILE, oy = y * TILE;
+      px(ox + 3, oy + 3, TILE - 6, TILE - 6, "rgba(150,225,255,.16)");
+      ctx.save();
+      ctx.strokeStyle = "rgba(215,246,255,.95)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([7, 5]);
+      ctx.lineDashOffset = reducedMotion ? 0 : -now / 40;
+      ctx.strokeRect(ox + 4.5, oy + 4.5, TILE - 9, TILE - 9);
+      ctx.restore();
+      chevronOutlined(ox + 24, oy + 24, dirIdx, "rgba(235,250,255,.92)");
+    }
+
+    /* Droplet streams arcing from the nozzle across the wet tiles,
+       reinforcing which way the water is flying right now. */
+    function drawSprayStreams(sp, now) {
+      if (reducedMotion) return;
+      var d = DIRS[sp.dir];
+      var cx = sp.x * TILE + 24, cy = sp.y * TILE + 24;
+      var reach = sp.range * TILE - 6;
+      for (var i = 0; i < 16; i++) {
+        var t = (hash2(sp.x, sp.y, i + 90) + now / 850) % 1;
+        var along = 14 + t * reach;
+        var spread = Math.sin(t * Math.PI) * (hash2(sp.y, sp.x, i + 95) - 0.5) * 30;
+        var x = cx + d.x * along + (d.y ? spread : 0);
+        var y = cy + d.y * along + (d.x ? spread : 0) - Math.sin(t * Math.PI) * 7;
+        var size = t > 0.75 ? 5 : 3;
+        ctx.fillStyle = "rgba(220,245,255," + (0.9 - t * 0.45) + ")";
+        ctx.fillRect(x - size / 2, y - size / 2, size, size);
+      }
+      /* mist where the stream lands */
+      var mx = cx + d.x * (reach + 8), my = cy + d.y * (reach + 8);
+      ctx.fillStyle = "rgba(220,245,255,.20)";
+      ctx.fillRect(mx - 12, my - 6, 24, 12);
+      ctx.fillRect(mx - 6, my - 12, 12, 24);
+    }
+
+    /* Drifting pollen motes and slow dappled sunlight. Drawn under
+       the telegraphs so warnings are never obscured. */
+    function drawAmbient(now) {
+      if (reducedMotion) return;
+      var i, x, y;
+      for (i = 0; i < 2; i++) {
+        x = 240 + Math.sin(now / 9000 + i * 2.6) * 190;
+        y = 240 + Math.cos(now / 11000 + i * 3.4) * 190;
+        var grad = ctx.createRadialGradient(x, y, 10, x, y, 150);
+        grad.addColorStop(0, "rgba(255,244,190,.07)");
+        grad.addColorStop(1, "rgba(255,244,190,0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 480, 480);
+      }
+      for (i = 0; i < 24; i++) {
+        x = (hash2(i, 3, 101) * 480 + now * 0.011 * (0.6 + hash2(i, 4, 102))) % 480;
+        y = (hash2(5, i, 103) * 480 + Math.sin(now / 1400 + i) * 12 + 480) % 480;
+        ctx.fillStyle = "rgba(255,247,192," + (0.10 + 0.12 * hash2(i, 6, 104)) + ")";
+        ctx.fillRect(x, y, 3, 3);
+      }
+    }
+    /* ============================ game state ============================ */
+    var levelIndex = 0;
+    var data = null, state = null;
+    var undoStack = [];
+    var visited = {};
+    var anim = null;          /* {from,to,t0,dur,events,mowedKey} */
+    var buffered = null;
+    var particles = [];
+    var panelTimer = null;
+    var toastTimer = null;
+    var faceDir = 0;          /* render facing, also updates on bumps */
+    var bumpAt = 0;
+    var lastMow = null;       /* {x,y,t0} for the fresh-cut sheen flash */
+
+    var statsEl = document.getElementById("stats");
+    var toastEl = document.getElementById("toast");
+    var introEl = document.getElementById("intro");
+    var panelEl = document.getElementById("panel");
+    var undoBtn = document.getElementById("undoBtn");
+
+    function updateStats() {
+      var def = LEVELS[levelIndex];
+      statsEl.textContent = (levelIndex + 1) + "·" + state.moves + "/" + def.par;
+      undoBtn.disabled = undoStack.length === 0;
+    }
+    function showToast(text) {
+      toastEl.textContent = text;
+      toastEl.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () { toastEl.classList.remove("show"); }, 1600);
+    }
+
+    function loadLevel(idx, showIntroIfNew) {
+      levelIndex = ((idx % LEVELS.length) + LEVELS.length) % LEVELS.length;
+      var g = createGame(LEVELS[levelIndex]);
+      data = g.data; state = g.state;
+      buildGrassArt();
+      undoStack = []; anim = null; buffered = null; particles = []; lastMow = null;
+      faceDir = state.dir;
+      clearTimeout(panelTimer);
+      panelEl.hidden = true;
+      updateStats();
+      if (showIntroIfNew && !visited[levelIndex]) {
+        visited[levelIndex] = true;
+        document.getElementById("introTitle").textContent =
+          (levelIndex + 1) + ". " + LEVELS[levelIndex].name;
+        document.getElementById("introText").textContent = LEVELS[levelIndex].tip;
+        introEl.hidden = false;
+      } else {
+        introEl.hidden = true;
+        showToast((levelIndex + 1) + ". " + LEVELS[levelIndex].name);
+      }
+    }
+
+    /* ============================ audio ============================ */
+    var audioCtx = null, masterGain = null, muted = false;
+    function ensureAudio() {
+      if (!audioCtx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = muted ? 0 : 0.45;
+        masterGain.connect(audioCtx.destination);
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+    }
+    function tone(freq, dur, type, vol, slideTo, delay) {
+      if (!audioCtx || muted) return;
+      var t = audioCtx.currentTime + (delay || 0);
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = type || "square";
+      o.frequency.setValueAtTime(freq, t);
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+      g.gain.setValueAtTime(vol || 0.12, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g); g.connect(masterGain);
+      o.start(t); o.stop(t + dur + 0.02);
+    }
+    function noiseBurst(dur, filterFreq, vol, type, delay) {
+      if (!audioCtx || muted) return;
+      var t = audioCtx.currentTime + (delay || 0);
+      var len = Math.max(1, Math.floor(audioCtx.sampleRate * dur));
+      var buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      var ch = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      var src = audioCtx.createBufferSource(); src.buffer = buf;
+      var f = audioCtx.createBiquadFilter();
+      f.type = type || "lowpass"; f.frequency.value = filterFreq;
+      var g = audioCtx.createGain(); g.gain.value = vol;
+      src.connect(f); f.connect(g); g.connect(masterGain);
+      src.start(t);
+    }
+    function playEvents(events, newState) {
+      var types = {};
+      events.forEach(function (e) { types[e.type] = e; });
+      if (types.caught) {
+        if (types.caught.by === "dog") { tone(220, .12, "square", .16, 140); tone(220, .14, "square", .16, 110, .14); }
+        else if (types.caught.by === "bee") tone(320, .35, "sawtooth", .1, 90);
+        else if (types.caught.by === "sprinkler") noiseBurst(.4, 3000, .16, "highpass");
+        else tone(300, .3, "square", .12, 120);
+        tone(392, .18, "triangle", .14, 196, .1);
+        return;
+      }
+      if (types.won) {
+        [523, 659, 784, 1047].forEach(function (f, i) { tone(f, .22, "triangle", .16, null, i * .11); });
+        noiseBurst(.3, 5000, .05, "highpass", .1);
+        return;
+      }
+      if (types.mow) { noiseBurst(.12, 2600, .14, "bandpass"); tone(74, .1, "square", .1, 56); }
+      else if (types.move) tone(68, .08, "square", .07, 54);
+      else if (types.wait) tone(440, .05, "sine", .05);
+      if (types.push) noiseBurst(.16, 500, .12, "lowpass");
+      if (types.spray) noiseBurst(.16, 4200, .045, "highpass", .05);
+      if (types.dogTurn) { tone(196, .07, "square", .06, 150); }
+      if (types.beeStep) tone(165, .12, "sawtooth", .028, 185);
+    }
+
+    /* ============================ particles ============================ */
+    function spawnClippings(x, y) {
+      if (reducedMotion) return;
+      for (var i = 0; i < 18; i++) {
+        particles.push({
+          x: x * TILE + 24 + (Math.random() - .5) * 26,
+          y: y * TILE + 24 + (Math.random() - .5) * 16,
+          vx: (Math.random() - .5) * 150, vy: -50 - Math.random() * 100,
+          life: 0, ttl: .45 + Math.random() * .35,
+          color: ["#57b83e", "#93d65f", "#2f7023", "#cdeeb0", "#a8e063"][i % 5],
+          size: 3, shape: "leaf"
+        });
+      }
+    }
+    function spawnCelebration() {
+      if (reducedMotion) return;
+      for (var i = 0; i < 80; i++) {
+        particles.push({
+          x: Math.random() * 480, y: -10 - Math.random() * 170,
+          vx: (Math.random() - .5) * 40, vy: 55 + Math.random() * 80,
+          life: 0, ttl: 2.4 + Math.random(),
+          color: ["#ffd94d", "#ef7fb0", "#93d65f", "#ffffff", "#7fd4ff", "#57b83e"][i % 6],
+          size: 3 + (i % 3) * 3, sway: Math.random() * 6.28,
+          shape: i % 3 === 0 ? "petal" : "leaf"
+        });
+      }
+    }
+    function spawnStars(x, y) {
+      if (reducedMotion) return;
+      for (var i = 0; i < 14; i++) {
+        var a = i / 14 * Math.PI * 2;
+        particles.push({
+          x: x * TILE + 24, y: y * TILE + 16,
+          vx: Math.cos(a) * 95, vy: Math.sin(a) * 95 - 35,
+          life: 0, ttl: .55, color: i % 3 === 0 ? "#ff8a70" : "#ffd94d",
+          size: 4, shape: "star"
+        });
+      }
+    }
+    function spawnSplash(x, y) {
+      if (reducedMotion) return;
+      for (var i = 0; i < 24; i++) {
+        particles.push({
+          x: x * TILE + 24 + (Math.random() - .5) * 22,
+          y: y * TILE + 20 + (Math.random() - .5) * 12,
+          vx: (Math.random() - .5) * 170, vy: -70 - Math.random() * 110,
+          life: 0, ttl: .5 + Math.random() * .3,
+          color: ["#7fd4ff", "#dff3ff", "#3d9be9", "#ffffff"][i % 4],
+          size: 3, shape: "drop"
+        });
+      }
+    }
+    function spawnDust(x, y) {
+      if (reducedMotion) return;
+      for (var i = 0; i < 10; i++) {
+        particles.push({
+          x: x * TILE + 24 + (Math.random() - .5) * 28,
+          y: y * TILE + 36 + (Math.random() - .5) * 8,
+          vx: (Math.random() - .5) * 60, vy: -12 - Math.random() * 26,
+          life: 0, ttl: .4 + Math.random() * .25,
+          color: "rgba(220,196,143,.8)", size: 6, shape: "dust"
+        });
+      }
+    }
+    function spawnWaitRing(x, y) {
+      if (reducedMotion) return;
+      particles.push({
+        x: x * TILE + 24, y: y * TILE + 24, vx: 0, vy: 0,
+        life: 0, ttl: .45, color: "rgba(255,247,214,.9)", size: 3, shape: "ring"
+      });
+    }
+    function spawnSparkles(x, y) {
+      if (reducedMotion) return;
+      for (var i = 0; i < 10; i++) {
+        particles.push({
+          x: x * TILE + 10 + Math.random() * 28,
+          y: y * TILE + 8 + Math.random() * 28,
+          vx: 0, vy: -18 - Math.random() * 22,
+          life: 0, ttl: .5 + Math.random() * .3,
+          color: "#fff3b0", size: 4, shape: "star"
+        });
+      }
+    }
+    /* ============================ actions ============================ */
+    var CAUGHT_TEXT = {
+      dog: "The dog got you!",
+      bee: "Stung by the bee!",
+      sprinkler: "Soaked by the sprinkler!",
+      neighbor: "The neighbor caught you mowing!"
+    };
+    function showPanel() {
+      var def = LEVELS[levelIndex];
+      var title = document.getElementById("panelTitle");
+      var text = document.getElementById("panelText");
+      var btnA = document.getElementById("panelBtnA");
+      var btnB = document.getElementById("panelBtnB");
+      panelEl.classList.toggle("caught", state.status === "caught");
+      if (state.status === "caught") {
+        title.textContent = "CAUGHT!";
+        text.textContent = CAUGHT_TEXT[state.caughtBy] || "Caught!";
+        btnA.textContent = "UNDO";
+        btnB.textContent = "RETRY";
+        btnA.onclick = function () { ensureAudio(); doUndo(); };
+        btnB.onclick = function () { ensureAudio(); loadLevel(levelIndex, false); };
+      } else if (state.status === "won") {
+        var last = levelIndex === LEVELS.length - 1;
+        var stars = state.moves <= def.par ? "★★★" : (state.moves <= def.par + 10 ? "★★☆" : "★☆☆");
+        title.textContent = last ? "ALL LAWNS MOWED!" : "LEVEL CLEAR!";
+        text.innerHTML = '<span class="stars">' + stars + "</span><br>" +
+          state.moves + " moves · par " + def.par;
+        btnA.textContent = "REPLAY";
+        btnB.textContent = last ? "LEVEL 1" : "NEXT ▶";
+        btnA.onclick = function () { ensureAudio(); loadLevel(levelIndex, false); };
+        btnB.onclick = function () { ensureAudio(); loadLevel(levelIndex + 1, true); };
+      } else return;
+      panelEl.hidden = false;
+    }
+
+    function doAction(action) {
+      if (!introEl.hidden || !panelEl.hidden) return;
+      if (state.status !== "play") return;
+      if (anim) { buffered = action; return; }
+      ensureAudio();
+      var result = step(data, state, action);
+      if (!result.valid) {
+        if (action.type === "move") faceDir = dirIndex(action.dx, action.dy);
+        bumpAt = performance.now();
+        tone(90, .07, "square", .08, 60);
+        return;
+      }
+      undoStack.push(cloneState(state));
+      var from = state;
+      state = result.state;
+      faceDir = state.dir;
+      var mowedKey = null;
+      result.events.forEach(function (e) { if (e.type === "mow") mowedKey = key(e.x, e.y); });
+      anim = {
+        from: from, to: state, t0: performance.now(),
+        dur: reducedMotion ? 1 : 130, events: result.events, mowedKey: mowedKey,
+        particlesDone: false
+      };
+      result.events.forEach(function (e) {
+        if (e.type === "mow") lastMow = { x: e.x, y: e.y, t0: performance.now() };
+        if (e.type === "wait") spawnWaitRing(state.px, state.py);
+        if (e.type === "push") {
+          state.pushables.forEach(function (p, idx) {
+            var fp = from.pushables[idx];
+            if (fp && (fp.x !== p.x || fp.y !== p.y)) spawnDust(p.x, p.y);
+          });
+        }
+      });
+      playEvents(result.events, state);
+      updateStats();
+      if (state.status === "won") {
+        spawnCelebration();
+        panelTimer = setTimeout(showPanel, reducedMotion ? 60 : 950);
+      } else if (state.status === "caught") {
+        spawnStars(state.px, state.py);
+        if (state.caughtBy === "sprinkler") spawnSplash(state.px, state.py);
+        panelTimer = setTimeout(showPanel, reducedMotion ? 60 : 620);
+      }
+    }
+    function doUndo() {
+      if (undoStack.length === 0) return;
+      ensureAudio();
+      clearTimeout(panelTimer);
+      panelEl.hidden = true;
+      anim = null; buffered = null;
+      state = undoStack.pop();
+      spawnSparkles(state.px, state.py);
+      faceDir = state.dir;
+      tone(520, .07, "triangle", .1, 380);
+      updateStats();
+    }
+    function moveAction(dx, dy) { return { type: "move", dx: dx, dy: dy }; }
+
+    /* ============================ input ============================ */
+    var pointer = null;
+    canvas.addEventListener("pointerdown", function (ev) {
+      ensureAudio();
+      if (!introEl.hidden || !panelEl.hidden) return;
+      canvas.setPointerCapture(ev.pointerId);
+      pointer = { x: ev.clientX, y: ev.clientY, ax: ev.clientX, ay: ev.clientY, swiped: false };
+    });
+    canvas.addEventListener("pointermove", function (ev) {
+      if (!pointer) return;
+      var dx = (ev.clientX - pointer.ax) / frameScale;
+      var dy = (ev.clientY - pointer.ay) / frameScale;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 34) return;
+      pointer.swiped = true;
+      if (Math.abs(dx) > Math.abs(dy)) doAction(moveAction(Math.sign(dx), 0));
+      else doAction(moveAction(0, Math.sign(dy)));
+      pointer.ax = ev.clientX; pointer.ay = ev.clientY;
+    });
+    function pointerEnd(ev) {
+      if (!pointer) return;
+      var wasSwipe = pointer.swiped;
+      pointer = null;
+      if (wasSwipe || !introEl.hidden || !panelEl.hidden) return;
+      var rect = canvas.getBoundingClientRect();
+      var fx = (ev.clientX - rect.left) / frameScale;
+      var fy = (ev.clientY - rect.top) / frameScale;
+      var tx = Math.floor(fx / TILE), ty = Math.floor(fy / TILE);
+      if (tx === state.px && ty === state.py) { doAction({ type: "wait" }); return; }
+      var dx = tx - state.px, dy = ty - state.py;
+      if (Math.abs(dx) + Math.abs(dy) === 1) doAction(moveAction(dx, dy));
+    }
+    canvas.addEventListener("pointerup", pointerEnd);
+    canvas.addEventListener("pointercancel", function () { pointer = null; });
+    frame.addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+
+    introEl.addEventListener("pointerdown", function () {
+      ensureAudio();
+      introEl.hidden = true;
+      tone(660, .08, "triangle", .1);
+    });
+    document.getElementById("helpBtn").addEventListener("click", function () {
+      ensureAudio();
+      document.getElementById("introTitle").textContent =
+        (levelIndex + 1) + ". " + LEVELS[levelIndex].name;
+      document.getElementById("introText").textContent = LEVELS[levelIndex].tip +
+        " UNDO takes back a move; RESET restarts the lawn.";
+      introEl.hidden = false;
+    });
+    var muteBtn = document.getElementById("muteBtn");
+    function toggleMute() {
+      muted = !muted;
+      muteBtn.classList.toggle("muted", muted);
+      muteBtn.setAttribute("aria-label", muted ? "Unmute sound" : "Mute sound");
+      if (masterGain) masterGain.gain.value = muted ? 0 : 0.45;
+      if (!muted) { ensureAudio(); tone(660, .07, "triangle", .1); }
+    }
+    muteBtn.addEventListener("click", toggleMute);
+    undoBtn.addEventListener("click", doUndo);
+    document.getElementById("resetBtn").addEventListener("click", function () {
+      ensureAudio(); tone(330, .08, "triangle", .1, 220);
+      loadLevel(levelIndex, false);
+    });
+    document.getElementById("prevBtn").addEventListener("click", function () {
+      ensureAudio(); loadLevel(levelIndex - 1, true);
+    });
+    document.getElementById("nextBtn").addEventListener("click", function () {
+      ensureAudio(); loadLevel(levelIndex + 1, true);
+    });
+
+    /* Keep Space meaning "wait", never "press the last button again". */
+    frame.addEventListener("click", function (ev) {
+      var btn = ev.target.closest ? ev.target.closest("button") : null;
+      if (btn) btn.blur();
+    });
+
+    window.addEventListener("keydown", function (ev) {
+      var k = ev.key.toLowerCase();
+      var handled = true;
+      if (!introEl.hidden) {
+        if (k === " " || k === "enter") { ensureAudio(); introEl.hidden = true; }
+        else handled = false;
+      }
+      else if (k === "arrowup" || k === "w") doAction(moveAction(0, -1));
+      else if (k === "arrowdown" || k === "s") doAction(moveAction(0, 1));
+      else if (k === "arrowleft" || k === "a") doAction(moveAction(-1, 0));
+      else if (k === "arrowright" || k === "d") doAction(moveAction(1, 0));
+      else if (k === " " || k === ".") doAction({ type: "wait" });
+      else if (k === "z" || k === "u" || k === "backspace") doUndo();
+      else if (k === "r") loadLevel(levelIndex, false);
+      else if (k === "[") loadLevel(levelIndex - 1, true);
+      else if (k === "]") loadLevel(levelIndex + 1, true);
+      else if (k === "m") toggleMute();
+      else handled = false;
+      if (handled) ev.preventDefault();
+    });
+
+    /* ============================ draw loop ============================ */
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function ease(t) { return t * t * (3 - 2 * t); }
+
+    function draw(now) {
+      requestAnimationFrame(draw);
+      var t = 1, from = state;
+      if (anim) {
+        t = Math.min(1, (now - anim.t0) / anim.dur);
+        from = anim.from;
+        if (t >= 0.5 && !anim.particlesDone) {
+          anim.particlesDone = true;
+          anim.events.forEach(function (e) { if (e.type === "mow") spawnClippings(e.x, e.y); });
+        }
+        if (t >= 1) {
+          anim = null;
+          if (buffered) { var b = buffered; buffered = null; doAction(b); }
+        }
+      }
+      var et = ease(t);
+      var hideMowKey = (anim && t < 0.5) ? anim.mowedKey : null;
+
+      ctx.save();
+      /* caught shake */
+      if (state.status === "caught" && !reducedMotion && anim) {
+        var sh = (1 - t) * 5;
+        ctx.translate((Math.random() - .5) * sh, (Math.random() - .5) * sh);
+      }
+      /* bump nudge */
+      var bumpAge = now - bumpAt;
+      if (bumpAge < 110 && !reducedMotion) {
+        var bd = DIRS[faceDir], amt = Math.sin(bumpAge / 110 * Math.PI) * 4;
+        ctx.translate(bd.x * amt, bd.y * amt);
+      }
+
+      var x, y, i;
+      for (y = 0; y < ROWS; y++)
+        for (x = 0; x < COLS; x++)
+          drawTile(data, state, x, y, now, hideMowKey);
+      drawTallGrass(now, hideMowKey);
+      drawFlowers(now);
+      drawProps();
+      drawAmbient(now);
+
+      /* fresh-cut sheen flash on the tile just mowed */
+      if (lastMow && !reducedMotion) {
+        var mowAge = (now - lastMow.t0) / 380;
+        if (mowAge < 1) {
+          var mox = lastMow.x * TILE, moy = lastMow.y * TILE;
+          px(mox + 3, moy + 3, TILE - 6, TILE - 6,
+            "rgba(255,255,220," + (0.34 * (1 - mowAge)) + ")");
+          var inset = 3 + mowAge * 15;
+          ctx.strokeStyle = "rgba(255,255,240," + (0.75 * (1 - mowAge)) + ")";
+          ctx.lineWidth = 3;
+          ctx.strokeRect(mox + inset, moy + inset, TILE - inset * 2, TILE - inset * 2);
+        }
+      }
+
+      /* Wet tiles are always shown solid: they are lethal right now.
+         Mid-turn they still show the old direction until the sprinkler
+         visibly turns, then the new spray takes over. */
+      var wetSource = (anim && t < 0.45) ? from : state;
+      wetSource.enemies.forEach(function (e) {
+        if (e.type !== "sprinkler") return;
+        sprayTiles(data, e).forEach(function (tile) {
+          drawWetTile(tile.x, tile.y, e.dir, now,
+            state.status === "caught" && state.caughtBy === "sprinkler" &&
+            tile.x === state.px && tile.y === state.py);
+        });
+        drawSprayStreams(e, now);
+      });
+      /* spray burst as the water lands during the turn animation */
+      if (anim && t > 0.4) {
+        anim.events.forEach(function (e) {
+          if (e.type !== "spray") return;
+          e.tiles.forEach(function (tile) {
+            px(tile.x * TILE + 3, tile.y * TILE + 3, TILE - 6, TILE - 6, "rgba(110,205,255,.45)");
+            for (var dI = 0; dI < 7; dI++) {
+              px(tile.x * TILE + 6 + hash2(tile.x, tile.y, dI + 9) * 36,
+                 tile.y * TILE + 6 + hash2(tile.y, tile.x, dI + 15) * 36,
+                 3, 6, "rgba(240,252,255,.95)");
+            }
+          });
+        });
+      }
+      /* telegraphs + incoming-spray preview (once the turn settles) */
+      if (state.status === "play" && t > 0.45) {
+        var pulse = reducedMotion ? 0.34 : 0.28 + 0.12 * Math.sin(now / 260);
+        state.enemies.forEach(function (e) {
+          if (e.type === "sprinkler") {
+            nextSprayTiles(data, e).forEach(function (tile) {
+              drawNextSprayTile(tile.x, tile.y, (e.dir + 1) % 4, now);
+            });
+            return;
+          }
+          enemyTelegraph(data, state, e).forEach(function (tile) {
+            var ox = tile.x * TILE, oy = tile.y * TILE;
+            var danger = tile.x === state.px && tile.y === state.py;
+            px(ox + 3, oy + 3, TILE - 6, TILE - 6,
+               danger ? "rgba(240,70,50," + (pulse + 0.24) + ")" : "rgba(255,240,160," + pulse + ")");
+            ctx.strokeStyle = danger ? "rgba(255,90,70,.98)" : "rgba(255,247,200,.85)";
+            ctx.lineWidth = 3;
+            ctx.strokeRect(ox + 4.5, oy + 4.5, TILE - 9, TILE - 9);
+            /* corner brackets so the marked tile pops on any terrain */
+            var bc = danger ? "#ffffff" : "rgba(255,255,255,.9)";
+            px(ox + 2, oy + 2, 12, 4, bc); px(ox + 2, oy + 2, 4, 12, bc);
+            px(ox + TILE - 14, oy + 2, 12, 4, bc); px(ox + TILE - 6, oy + 2, 4, 12, bc);
+            px(ox + 2, oy + TILE - 6, 12, 4, bc); px(ox + 2, oy + TILE - 14, 4, 12, bc);
+            px(ox + TILE - 14, oy + TILE - 6, 12, 4, bc);
+            px(ox + TILE - 6, oy + TILE - 14, 4, 12, bc);
+            var dirIdx = dirIndex(Math.sign(tile.x - e.x), Math.sign(tile.y - e.y));
+            if (tile.x !== e.x || tile.y !== e.y)
+              chevronOutlined(ox + 24, oy + 24, dirIdx, danger ? "#ffffff" : "rgba(255,255,255,.92)");
+          });
+        });
+      }
+
+      /* pushables + enemies, sorted by depth so overlaps layer well;
+         the player is always drawn last, on top */
+      var actors = [];
+      state.pushables.forEach(function (p, idx) {
+        var fp = from.pushables[idx] || p;
+        actors.push({
+          kind: "push", p: p,
+          cx: lerp(fp.x, p.x, et) * TILE + 24,
+          cy: lerp(fp.y, p.y, et) * TILE + 24,
+          moved: fp.x !== p.x || fp.y !== p.y
+        });
+      });
+      state.enemies.forEach(function (e, idx) {
+        var fe = from.enemies[idx] || e;
+        actors.push({
+          kind: "enemy", e: e, fe: fe,
+          cx: lerp(fe.x, e.x, et) * TILE + 24,
+          cy: lerp(fe.y, e.y, et) * TILE + 24
+        });
+      });
+      actors.sort(function (a, b) { return a.cy - b.cy; });
+      actors.forEach(function (a) {
+        if (a.kind === "push") {
+          var p = a.p;
+          shadow(a.cx, a.cy, 32, 0.26);
+          if (p.kind === "gnome") {
+            var hop = (a.moved && anim && !reducedMotion) ? Math.sin(t * Math.PI) * 5 : 0;
+            drawSpriteAt(SPR.gnome, a.cx, a.cy - hop, 0);
+          } else {
+            var tilt = (a.moved && anim && !reducedMotion) ? Math.sin(t * Math.PI) * 0.05 : 0;
+            drawSpriteAt(SPR.barrow, a.cx, a.cy, p.dir + tilt);
+          }
+          return;
+        }
+        var e = a.e, fe = a.fe, cx = a.cx, cy = a.cy;
+        if (e.type === "sprinkler") {
+          shadow(cx, cy, 30, 0.24);
+          /* swing the nozzle round to its new direction mid-turn, so the
+             wet tiles changing sides reads as the head turning */
+          var swing = (e.dir - fe.dir + 4) % 4;
+          if (swing === 3) swing = -1;
+          var swingT = anim ? Math.max(0, Math.min(1, (t - 0.35) / 0.65)) : 1;
+          drawSpriteAt(SPR.sprinkler, cx, cy, fe.dir + swing * ease(swingT));
+        } else if (e.type === "dog") {
+          var dn = dogNext(state, e);
+          var dd = (dn.x === e.x && dn.y === e.y) ? faceDir : dirIndex(Math.sign(dn.x - e.x), Math.sign(dn.y - e.y));
+          var bob = reducedMotion ? 0 :
+            (anim ? Math.abs(Math.sin(t * Math.PI)) * 3 : Math.abs(Math.sin(now / 320)) * 1.5);
+          shadow(cx, cy, 34, 0.26);
+          drawSpriteAt(SPR.dog[reducedMotion ? 0 : Math.floor(now / 240) % 2], cx, cy - bob, dd);
+        } else if (e.type === "neighbor") {
+          var nn = neighborNext(state, e);
+          var nd = (nn.x === e.x && nn.y === e.y) ? 2 : dirIndex(Math.sign(nn.x - e.x), Math.sign(nn.y - e.y));
+          var swingFrame = reducedMotion ? 0 :
+            (anim ? Math.floor(t * 2) % 2 : Math.floor(now / 650) % 2);
+          shadow(cx, cy, 32, 0.26);
+          drawSpriteAt(SPR.neighbor[swingFrame], cx, cy, nd);
+        } else if (e.type === "bee") {
+          var bn = beeNext(data, state, e, state.px, state.py);
+          var bd2 = (bn.x === e.x && bn.y === e.y) ? 2 : dirIndex(Math.sign(bn.x - e.x), Math.sign(bn.y - e.y));
+          var hover = reducedMotion ? 0 : Math.sin(now / 130) * 3;
+          /* shadow stays on the ground while the bee bobs above it */
+          shadow(cx + 5, cy + 4, 24, 0.18);
+          drawSpriteAt(SPR.bee[reducedMotion ? 0 : Math.floor(now / 70) % 2], cx, cy + hover - 2, bd2);
+        }
+      });
+
+      /* player: stepping legs and a hint of mower vibration while
+         moving, a gentle idle bob while waiting */
+      var pcx = lerp(from.px, state.px, et) * TILE + 24;
+      var pcy = lerp(from.py, state.py, et) * TILE + 24;
+      var vib = (anim && !reducedMotion) ? (Math.floor(now / 40) % 2 ? 1 : -1) : 0;
+      var idleBob = (!anim && !reducedMotion && state.status === "play") ?
+        Math.sin(now / 520) * 1.2 : 0;
+      shadow(pcx, pcy, 36, 0.28);
+      drawSpriteAt(
+        SPR.mower[(anim && !reducedMotion) ? Math.floor(t * 4) % 2 : 0],
+        pcx + vib, pcy + idleBob, faceDir);
+      if (state.status === "caught") {
+        /* startled exclamation bubble */
+        var bounce = reducedMotion ? 0 : Math.abs(Math.sin(now / 160)) * 4;
+        var bx = pcx - 9, by = pcy - 52 - bounce;
+        px(bx, by, 18, 22, "#ffffff");
+        px(bx + 3, by + 22, 6, 5, "#ffffff");
+        px(bx + 7, by + 4, 5, 10, "#e04434");
+        px(bx + 7, by + 16, 5, 4, "#e04434");
+        ctx.strokeStyle = "rgba(16,44,18,.8)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx + 1, by + 1, 16, 20);
+      }
+      if (state.status === "won" && !reducedMotion) {
+        var ringR = 26 + Math.sin(now / 240) * 4;
+        ctx.strokeStyle = "rgba(255,217,77,.85)";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(pcx - ringR, pcy - ringR, ringR * 2, ringR * 2);
+        sparkle(pcx - 30, pcy - 26 + Math.sin(now / 200) * 3, 6, "#ffd94d");
+        sparkle(pcx + 30, pcy - 18 + Math.cos(now / 230) * 3, 5, "#fff3b0");
+      }
+
+      /* particles */
+      var dt = Math.min(0.05, (now - (draw.last || now)) / 1000);
+      draw.last = now;
+      particles = particles.filter(function (p) {
+        p.life += dt;
+        if (p.life >= p.ttl) return false;
+        p.x += p.vx * dt + (p.sway ? Math.sin(now / 300 + p.sway) * 22 * dt : 0);
+        p.y += p.vy * dt;
+        if (!p.sway && p.shape !== "ring" && p.shape !== "dust") p.vy += 260 * dt;
+        var fade = Math.max(0, 1 - p.life / p.ttl);
+        ctx.globalAlpha = p.shape === "dust" ? fade * 0.55 : fade;
+        if (p.shape === "leaf" || p.shape === "petal") {
+          var flip = Math.floor(p.life * 9 + (p.sway || 0)) % 2 === 0;
+          px(p.x, p.y, flip ? p.size * 2 : p.size, flip ? p.size : p.size * 2, p.color);
+        } else if (p.shape === "star") {
+          sparkle(p.x, p.y, p.size, p.color);
+        } else if (p.shape === "drop") {
+          px(p.x, p.y, 3, 6, p.color);
+        } else if (p.shape === "ring") {
+          var rr = 10 + (p.life / p.ttl) * 22;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 3;
+          ctx.strokeRect(p.x - rr, p.y - rr, rr * 2, rr * 2);
+        } else {
+          px(p.x, p.y, p.size, p.size, p.color);
+        }
+        ctx.globalAlpha = 1;
+        return true;
+      });
+
+      /* warm sunlight from the top, soft inner vignette, and a
+         red flash while the caught shake plays out */
+      var sun = ctx.createLinearGradient(0, 0, 0, 480);
+      sun.addColorStop(0, "rgba(255,244,190,.08)");
+      sun.addColorStop(0.45, "rgba(255,244,190,0)");
+      ctx.fillStyle = sun;
+      ctx.fillRect(0, 0, 480, 480);
+      var grad = ctx.createRadialGradient(240, 240, 210, 240, 240, 355);
+      grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(1, "rgba(0,0,0,.20)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 480, 480);
+      if (state.status === "caught" && anim && !reducedMotion) {
+        ctx.fillStyle = "rgba(220,50,35," + (0.16 * (1 - t)) + ")";
+        ctx.fillRect(0, 0, 480, 480);
+      }
+      ctx.restore();
+    }
+    loadLevel(0, true);
+    requestAnimationFrame(draw);
+    </script>
+  </body>
+</html>
