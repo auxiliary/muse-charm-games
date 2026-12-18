@@ -208,6 +208,8 @@
   var pendingSwap = false;                    // pending not yet on the face
   var settled = true;
   var shakeCount = 0;
+  var shakeSimTime = 0;                       // sim time the current shake began
+  var midBuzzDone = true;                     // mid-tumble haptic already fired
   var time = 0;
   var lastThunk = 0;
 
@@ -280,6 +282,21 @@
     osc.connect(g); g.connect(master);
     osc.start(t); osc.stop(t + 0.22);
   }
+  /* Haptics: a few short, spaced pulses that track the die — one as the
+     shake starts, small taps as it knocks the rim / glass mid-tumble,
+     and a gentle tap as it settles. Throttled so it never feels buzzy,
+     independent of the sound mute, and a silent no-op where unsupported. */
+  var lastBuzz = 0, buzzCount = 0;
+  function buzz(ms, force) {
+    var now = performance.now();
+    if (now - lastBuzz < (force ? 60 : 140)) return false;
+    lastBuzz = now;
+    buzzCount++;
+    if (navigator.vibrate) {
+      try { navigator.vibrate(Math.max(8, Math.min(28, Math.round(ms)))); } catch (e) {}
+    }
+    return true;
+  }
   muteBtn.addEventListener("click", function (e) {
     e.stopPropagation();
     muted = !muted;
@@ -323,7 +340,9 @@
     slosh.vy += Math.sin(a) * 190 * strength + rand(-50, 50);
     spawnBubbles(Math.round(22 * strength), false);
     sloshSound(strength);
-    if (navigator.vibrate) { try { navigator.vibrate(18); } catch (e) {} }
+    shakeSimTime = time;
+    midBuzzDone = false;
+    buzz(12 + 8 * strength);                  // first pulse, as the shake lands
   }
 
   /* ---------------- Simulation step ---------------- */
@@ -342,7 +361,11 @@
       die.vz += az * h;
       die.z += die.vz * h;
       if (die.z < 0) { die.z = 0; die.vz = Math.abs(die.vz) * 0.35; }
-      if (die.z > 1) { die.z = 1; if (die.vz > 0.55) thunkSound(0.16 + die.vz * 0.1); die.vz = 0; }
+      if (die.z > 1) {
+        die.z = 1;
+        if (die.vz > 0.55) { thunkSound(0.16 + die.vz * 0.1); buzz(9 + die.vz * 3); }
+        die.vz = 0;
+      }
 
       // --- in-plane forces
       var centreK = 15 + 10 * die.z;                    // pressed to glass = centred
@@ -373,7 +396,11 @@
           die.omega += (vt / DIE_R) * 0.55;
           die.vx -= tx * vt * 0.18;
           die.vy -= ty * vt * 0.18;
-          if (vn > 90) thunkSound(Math.min(0.5, vn / 700));
+          if (vn > 90) {
+            thunkSound(Math.min(0.5, vn / 700));
+            // die knocking the rim mid-tumble, felt as well as heard
+            if (buzz(8 + vn / 45)) midBuzzDone = true;
+          }
           spawnBubbles(3, false);
         }
       }
@@ -415,6 +442,13 @@
     }
     if (!reduced && Math.random() < dt * 1.4) spawnBubbles(1, false);
 
+    // Guarantee a second pulse mid-tumble even if the die never quite
+    // knocks the rim hard enough (or the knock landed inside the buzz
+    // throttle right after the opening pulse).
+    if (!settled && !midBuzzDone && time - shakeSimTime > 0.3) {
+      if (buzz(11)) midBuzzDone = true;
+    }
+
     // --- settled? face seated, slow, upright -> fortune is readable
     if (!settled) {
       var speed = Math.hypot(die.vx, die.vy);
@@ -434,6 +468,7 @@
           promptEl.textContent = "Shake again";
           liveEl.textContent = ANSWERS[displayedIndex];
           thunkSound(0.22);
+          buzz(14, true);                     // gentle final tap as it seats
         }
       }
     }
@@ -854,6 +889,8 @@
       lastDeviceShake = now;
       ensureAudio();
       shake(Math.min(1.6, 0.75 + jerk / 34), -jx, jy);
+    } else if (jerk > 12) {
+      buzz(10);                               // still shaking: feel each surge
     }
   }
 
@@ -916,6 +953,7 @@
         pendingAnswer: pendingIndex >= 0 ? ANSWERS[pendingIndex] : null,
         pendingSwap: pendingSwap,
         bubbles: bubbles.length,
+        buzzCount: buzzCount,
         motionGranted: motionGranted
       };
     }
