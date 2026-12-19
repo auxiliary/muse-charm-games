@@ -389,6 +389,8 @@
   var state = null;
   var selection = null;      /* {zone:'waste'|'foundation'|'tableau', pile, index} */
   var history = [];
+  var stateVersion = 0;      /* bumped on every move/draw/undo, so an unchanged
+                                position can be told from one returned to later */
   var hintLocs = null;       /* {from:{...}, to:{...}} */
   var hintTimer = null, msgTimer = null, animTimer = null;
   var lastMoved = {}, lastFlipped = -1, dealing = false;
@@ -481,12 +483,15 @@
     });
   }
   function pushHistory() {
+    stateVersion++;
     history.push(snapshot());
     if (history.length > 300) history.shift();
   }
   function undo() {
     stopAuto();
     if (!history.length) return;
+    stateVersion++;
+    hintMemory.drawHashes = {};
     var s = JSON.parse(history.pop());
     var startedAt = state.startedAt, elapsedBase = state.elapsedBase;
     state.stock = s.stock; state.waste = s.waste;
@@ -552,6 +557,7 @@
       if (!canTableau(head, state.tableau[dest.pile])) return false;
     }
     pushHistory();
+    hintMemory.drawHashes = {}; /* a real move breaks any stock cycle */
     startClockIfNeeded();
     var src = pileOf(sel.zone, sel.pile);
     src.splice(sel.index, cards.length);
@@ -645,9 +651,13 @@
      cards are treated as unknown: the search stops at the flip and never
      plans around a card the player hasn't seen. Stock draws are part of the
      search, but the wording never names an undrawn card. */
-  var hintMemory = { planHashes: [], planMoves: [], recent: [], noProgress: {} };
+  var hintMemory = { planHashes: [], planMoves: [], recent: [],
+                     drawHashes: {}, cacheHash: null, cacheVersion: -1,
+                     cacheVerdict: null };
   function resetHintMemory() {
-    hintMemory = { planHashes: [], planMoves: [], recent: [], noProgress: {} };
+    hintMemory = { planHashes: [], planMoves: [], recent: [],
+                   drawHashes: {}, cacheHash: null, cacheVersion: -1,
+                   cacheVerdict: null };
   }
 
   function cardLabel(card) { return RANKS[card.rank - 1] + SUITS[card.suit]; }
@@ -883,23 +893,38 @@
     var root = hintClone(state);
     var rootHash = hintHash(root);
 
+    /* Same position, nothing moved since the last hint: same verdict.
+       (A position returned to after moving has a newer stateVersion,
+       so it is judged afresh below.) */
+    if (hintMemory.cacheHash === rootHash &&
+        hintMemory.cacheVersion === stateVersion)
+      return hintMemory.cacheVerdict;
+
     /* Following the plan from the last hint? Suggest its next step, so
        repeated hints walk along one line instead of oscillating. */
     for (var p = 0; p < hintMemory.planHashes.length; p++)
-      if (hintMemory.planHashes[p] === rootHash)
+      if (hintMemory.planHashes[p] === rootHash) {
+        hintMemory.cacheHash = rootHash;
+        hintMemory.cacheVersion = stateVersion;
+        hintMemory.cacheVerdict = hintMemory.planMoves[p];
         return hintMemory.planMoves[p];
+      }
 
+    /* Depth bounds real moves only. Stock draws/recycles are cheap and
+       linear, and the visited set stops the stock cycling forever, so
+       they don't count against the depth: the search can exhaust the
+       whole stock pass as part of proving a position stuck. */
     var MAX_DEPTH = 8, MAX_NODES = 30000, TIME_MS = 160;
     var best = null, bestScore = -Infinity;
-    var nodes = 0, depthHit = false, aborted = false;
+    var nodes = 0, depthHit = false, aborted = false, prunedRecent = false;
     var started = Date.now();
     var visited = {};
     visited[rootHash] = 0;
     var recent = {};
     hintMemory.recent.forEach(function (h) { if (h !== rootHash) recent[h] = true; });
 
-    function dfs(S, path, draws, foundDelta) {
-      if (aborted || path.length >= MAX_DEPTH) return;
+    function dfs(S, path, draws, foundDelta, moveDepth) {
+      if (aborted || moveDepth >= MAX_DEPTH) return;
       /* Even a flip on the next move couldn't beat the plan we have. */
       if (best && 96 - 15 * path.length - 10 * draws <= bestScore) return;
       nodes++;
@@ -920,9 +945,11 @@
         var newDraws = draws + (m.type === "move" ? 0 : 1);
         if (milestone) {
           /* Never send the player straight back to a position they just
-             came from, unless the move itself flips or banks a card. */
+             came from, unless the move itself flips or banks a card.
+             Suppressing it means the search is no longer exhaustive, so
+             it cannot by itself prove the position stuck. */
           if (path.length === 0 && milestone.kind === "column" &&
-              recent[hintHash(N)]) continue;
+              recent[hintHash(N)]) { prunedRecent = true; continue; }
           var score = milestone.value - 15 * path.length - 10 * newDraws;
           if (path.length === 0 && m.from.zone === "foundation") score -= 12;
           if (score > bestScore) {
@@ -931,15 +958,16 @@
           }
           continue;
         }
-        if (path.length + 1 >= MAX_DEPTH) { depthHit = true; continue; }
+        var nextMoveDepth = moveDepth + (m.type === "move" ? 1 : 0);
+        if (nextMoveDepth >= MAX_DEPTH) { depthHit = true; continue; }
         var h = hintHash(N);
-        if (visited[h] != null && visited[h] <= path.length + 1) continue;
-        if (path.length === 0 && recent[h]) continue;
-        visited[h] = path.length + 1;
-        dfs(N, path.concat(m), newDraws, newFoundDelta);
+        if (visited[h] != null && visited[h] <= nextMoveDepth) continue;
+        if (path.length === 0 && recent[h]) { prunedRecent = true; continue; }
+        visited[h] = nextMoveDepth;
+        dfs(N, path.concat(m), newDraws, newFoundDelta, nextMoveDepth);
       }
     }
-    dfs(root, [], 0, 0);
+    dfs(root, [], 0, 0, 0);
 
     if (hintMemory.recent[hintMemory.recent.length - 1] !== rootHash) {
       hintMemory.recent.push(rootHash);
@@ -959,29 +987,44 @@
       });
       hintMemory.planHashes = hashes;
       hintMemory.planMoves = returns;
-      hintMemory.noProgress = {};
+      hintMemory.drawHashes = {};
+      hintMemory.cacheHash = rootHash;
+      hintMemory.cacheVersion = stateVersion;
+      hintMemory.cacheVerdict = returns[0];
       return returns[0];
     }
 
     hintMemory.planHashes = [];
     hintMemory.planMoves = [];
-    /* Already told the player to draw/cycle from this exact position and
-       they're back here with nothing changed: the stock pass is exhausted,
-       so say so instead of sending them around again. */
-    if (hintMemory.noProgress[rootHash])
-      return { kind: "stuck", from: null, to: null,
-               text: "Stuck \u2014 no useful moves" };
-    hintMemory.noProgress[rootHash] = true;
-    if (state.stock.length)
-      return { kind: "draw", from: { zone: "stock", pile: 0, index: 0 },
-               to: null, text: "No useful move \u2014 draw" };
-    if (state.waste.length && (depthHit || aborted))
-      return { kind: "cycle", from: { zone: "stock", pile: 0, index: 0 },
-               to: null, text: "No useful move \u2014 reshuffle" };
-    if (!depthHit && !aborted)
-      return { kind: "stuck", from: null, to: null,
-               text: "Stuck \u2014 no useful moves" };
-    return { kind: "none", from: null, to: null, text: "No useful move found" };
+    /* No milestone found. Three honest verdicts:
+       - the search ran to exhaustion (no depth/node/time limit, no
+         anti-loop pruning): the position is stuck, stock or no stock;
+       - it ran out of budget, but the player has already cycled the
+         stock back to this exact position since being told to draw
+         from it (drawHashes survives draws/recycles, and is cleared
+         by any real move or undo): stuck, rather than looping them
+         around the stock again;
+       - otherwise it genuinely doesn't know yet: draw/reshuffle. */
+    var verdict;
+    if ((!depthHit && !aborted && !prunedRecent) ||
+        hintMemory.drawHashes[rootHash])
+      verdict = { kind: "stuck", from: null, to: null,
+                  text: "Stuck \u2014 no useful moves" };
+    else if (state.stock.length) {
+      hintMemory.drawHashes[rootHash] = true;
+      verdict = { kind: "draw", from: { zone: "stock", pile: 0, index: 0 },
+                  to: null, text: "No useful move \u2014 draw" };
+    } else if (state.waste.length) {
+      hintMemory.drawHashes[rootHash] = true;
+      verdict = { kind: "cycle", from: { zone: "stock", pile: 0, index: 0 },
+                  to: null, text: "No useful move \u2014 reshuffle" };
+    } else
+      verdict = { kind: "none", from: null, to: null,
+                  text: "No useful move found" };
+    hintMemory.cacheHash = rootHash;
+    hintMemory.cacheVersion = stateVersion;
+    hintMemory.cacheVerdict = verdict;
+    return verdict;
   }
 
   /* The hint text is too long for the spacer column, so it shows in a
